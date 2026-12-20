@@ -3393,7 +3393,7 @@ class ImageMacroApp:
         return r.returncode, (r.stdout or "").strip()
 
     def _upd_check(self):
-        """10분마다 저장소에 새 버전이 있는지 확인 → 있으면 팝업"""
+        """1분마다 저장소에 새 버전이 있는지 확인 → 있으면 팝업"""
         def work():
             try:
                 if not os.path.isdir(os.path.join(BASE_DIR, ".git")):
