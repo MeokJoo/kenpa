@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "107"
+APP_VERSION = "108"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -457,6 +457,45 @@ def acc_set_valid(acc_id, v):
             acc_table_save(head, body)
     except Exception:
         pass
+
+
+def acc_drop_listed():
+    """뺄계정.txt(깃으로 같이 받음)에 적힌 아이디 → accounts.csv에서 빼고 버린계정.csv로 옮김
+    반환: 뺄 아이디 모음 (대기열에서도 건너뜀)"""
+    ids = set()
+    try:
+        with open(os.path.join(BASE_DIR, "뺄계정.txt"), encoding="utf-8-sig") as f:
+            for ln in f:
+                ln = ln.split("#")[0].strip()
+                if ln:
+                    ids.add(ln.split()[0].split(",")[0])
+    except Exception:
+        return ids
+    if not ids or not os.path.exists(ACCOUNTS_CSV):
+        return ids
+    try:
+        with _ACC_LOCK:
+            head, body = acc_table_load()
+            gone = [r for r in body if r[1].strip() in ids]
+            if not gone:
+                return ids
+            keep = [r for r in body if r[1].strip() not in ids]
+            acc_table_save(head, keep)
+            bp = os.path.join(BASE_DIR, "버린계정.csv")
+            new = not os.path.exists(bp)
+            with open(bp, "a", encoding="utf-8-sig" if new else "utf-8", newline="") as f:
+                w = csv.writer(f)
+                if new:
+                    w.writerow(head[:7] + ["원래PC", "버린이유"])
+                di = head.index("담당") if "담당" in head else None
+                for r in gone:
+                    w.writerow(r[:7] + [r[di] if di is not None else "", "뺄계정.txt에 적음"])
+        with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%H:%M:%S ") + "🗑 뺄계정.txt → accounts.csv에서 뺌: "
+                    + ", ".join(r[1] for r in gone) + " (버린계정.csv로 옮김)\n")
+    except Exception:
+        pass
+    return ids
 
 
 LAST_NO_TXT = None   # BASE_DIR 정해진 뒤 채움
@@ -5312,7 +5351,8 @@ class ImageMacroApp:
                             done_today.add(row[1])          # 오늘 이미 한 계정
             except Exception:
                 pass
-        out, seen = [], set()
+        dropped = acc_drop_listed()                 # 뺄계정.txt에 적은 계정은 빼기
+        out, seen = [], set(dropped)
         skipped_bad = 0
         other = 0
         me = self._owner()
