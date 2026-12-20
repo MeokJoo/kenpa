@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "124"
+APP_VERSION = "125"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -5675,24 +5675,47 @@ class ImageMacroApp:
         return False
 
     def _disconnect_seen(self):
-        """'서버와 접속이 끊겼습니다' 문구 (images 폴더의 서버끊김*.png) 가 화면에 보이는지"""
-        names = getattr(self, "_dc_names", None)
-        if names is None:
-            names = []
+        """'서버와 접속이 끊어졌습니다' 문구 (images 폴더의 서버끊김*.png) 가 리니지M 창에 보이는지.
+        창 크기마다 글자 크기가 달라서 0.6~1.5배로 바꿔 가며 찾음"""
+        tpls = getattr(self, "_dc_tpls", None)
+        if tpls is None:
+            tpls = []
             for d in (IMG_DIR, IMG_DIR_LAP):
                 try:
-                    names += [f for f in os.listdir(d) if f.startswith("서버끊김") and f.endswith(".png")]
+                    for f in sorted(os.listdir(d)):
+                        if f.startswith("서버끊김") and f.endswith(".png"):
+                            t = imread_gray(os.path.join(d, f))
+                            if t is not None:
+                                tpls += [cv2.resize(t, None, fx=k, fy=k) for k in np.arange(0.6, 1.51, 0.05)]
                 except Exception:
                     pass
-            self._dc_names = names = sorted(set(names))
-        for n in names:
-            t = imread_gray(img_path(n))
-            if t is None:
-                continue
-            for k in ((1.0, 1.25) if LAPTOP else (1.0,)):
-                tt = t if k == 1.0 else cv2.resize(t, None, fx=k, fy=k)
-                if find_on_screen(tt, 0.8)[0] is not None:
-                    return True
+            self._dc_tpls = tpls
+        if not tpls:
+            return False
+        try:
+            with mss.mss() as sc:
+                mon = sc.monitors[0]
+                shot = cv2.cvtColor(np.array(sc.grab(mon)), cv2.COLOR_BGRA2GRAY)
+            areas = []
+            if sys.platform == "win32":
+                import ctypes
+                from ctypes import wintypes
+                for h in self._list_lineage_hwnds():
+                    rc = wintypes.RECT()
+                    if ctypes.windll.user32.GetWindowRect(h, ctypes.byref(rc)) and rc.right - rc.left > 200:
+                        areas.append((max(0, rc.left - mon["left"]), max(0, rc.top - mon["top"]),
+                                      rc.right - mon["left"], rc.bottom - mon["top"]))
+            if not areas:
+                areas = [(0, 0, shot.shape[1], shot.shape[0])]
+            for x0, y0, x1, y1 in areas:
+                g = shot[y0:y1, x0:x1]
+                for t in tpls:
+                    if t.shape[0] >= g.shape[0] or t.shape[1] >= g.shape[1]:
+                        continue
+                    if cv2.minMaxLoc(cv2.matchTemplate(g, t, cv2.TM_CCOEFF_NORMED))[1] >= 0.72:
+                        return True
+        except Exception:
+            return False
         return False
 
     def _server_lost_check(self, why=""):
@@ -5961,8 +5984,9 @@ class ImageMacroApp:
                     break
             if self.stop_flag.is_set():
                 return
-            self._srv_log(f"✅ 서버 온라인 ({int((time.time() - t0) // 60)}분 기다림) → 1분 뒤 받는 캐릭터 켜기")
-            if not self._wait(60):
+            _w = max(60, 180 - int(time.time() - t0))     # 끊긴 뒤 최소 3분은 기다림 (서버가 막 켜진 직후 로그인 실패 방지)
+            self._srv_log(f"✅ 서버 온라인 ({int((time.time() - t0) // 60)}분 기다림) → {_w}초 뒤 받는 캐릭터 켜기")
+            if not self._wait(_w):
                 return
             acc = self._recv_account()
             if self._list_lineage_hwnds():
@@ -5977,14 +6001,16 @@ class ImageMacroApp:
                     return
             else:
                 done = False
-                for _try in range(3):
+                for _try in range(8):
                     if self._recv_login(acc, cfg, pos):
                         done = True
                         break
                     self._close_new_client()
-                    if not self._wait(20):
+                    self._dismiss_error_popups()
+                    self._srv_log(f"받는 캐릭터 켜기 {_try + 1}번째 실패 → 1분 뒤 다시")
+                    if not self._wait(60):
                         return
-                self._srv_log("✅ 받는 캐릭터 켬" if done else "⚠ 받는 캐릭터를 3번 켜 봤지만 실패 → 그래도 시나리오 시작")
+                self._srv_log("✅ 받는 캐릭터 켬" if done else "⚠ 받는 캐릭터를 8번 켜 봤지만 실패 → 그래도 시나리오 시작")
                 if not self._wait(5):
                     return
             ok_restart = True
