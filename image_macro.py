@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "120"
+APP_VERSION = "121"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -5617,29 +5617,55 @@ class ImageMacroApp:
             pass
         return getattr(self, "_launch_off", None)
 
-    def _server_online(self, refresh=True):
-        """접속기의 '● 서버 온라인' 확인 (↻ 눌러 새로고침 후) → True 온라인 / False 아님 / None 접속기 못 찾음"""
-        off = self._launcher_off_now()
-        if refresh and off:
-            self._click(SRV_REF_RELOAD[0] + off[0], SRV_REF_RELOAD[1] + off[1], 1)
-            time.sleep(2.5)
+    def _online_now(self):
+        """지금 화면의 접속기에 '● 서버 온라인'이 보이는지 (누르지 않고 보기만)"""
         t = imread_gray(img_path("접속기_서버온라인.png")) if img_exists("접속기_서버온라인.png") else None
         if t is None:
             return None
         try:
             with mss.mss() as sc:
-                mon = sc.monitors[0]
-                shot = np.array(sc.grab(mon))
+                shot = np.array(sc.grab(sc.monitors[0]))
             g = cv2.cvtColor(shot, cv2.COLOR_BGRA2GRAY)
             r = cv2.matchTemplate(g, t, cv2.TM_CCOEFF_NORMED)
             _, v, _, l = cv2.minMaxLoc(r)
-            if v < 0.85:
-                return False if off else None
+            if v < 0.8:
+                return False
             cx, cy = l[0] + t.shape[1] // 2, l[1] + t.shape[0] // 2
             dot = shot[max(0, cy - 3):cy + 4, max(0, cx - 51):cx - 43, :3].reshape(-1, 3).mean(0)   # BGR
-            return bool(dot[1] - dot[2] > 50)            # 초록 점
+            return bool(dot[1] - dot[2] > 50 or v >= 0.92)
         except Exception:
             return None
+
+    def _server_online(self, refresh=True):
+        """접속기 '● 서버 온라인' 확인 → True 온라인 / False 아님 / None 모름(접속기 못 찾음)
+        ① 누르지 않고 먼저 봄 → ② ↻ 누르고 마우스를 비킨 뒤 15초 동안 1초마다 다시 봄"""
+        if self._online_now():
+            return True
+        off = self._launcher_off_now()
+        if not off:
+            return None
+        if refresh:
+            self._click(SRV_REF_RELOAD[0] + off[0], SRV_REF_RELOAD[1] + off[1], 1)
+            try:
+                self.ms.position = (off[0] + 280, off[1] + 90)      # 접속기 로고 쪽으로 마우스 비키기
+            except Exception:
+                pass
+            for _ in range(15):
+                time.sleep(1.0)
+                if self._online_now():
+                    return True
+        # 진단용: 접속기 화면 저장
+        try:
+            with mss.mss() as sc:
+                shot = np.array(sc.grab(sc.monitors[0]))
+            x0, y0 = max(0, off[0] + 300 - sc.monitors[0]["left"]), max(0, off[1] + 240 - sc.monitors[0]["top"])
+            d = os.path.join(BASE_DIR, "막힘기록")
+            os.makedirs(d, exist_ok=True)
+            cv2.imencode(".png", shot[y0:y0 + 110, x0:x0 + 220])[1].tofile(
+                os.path.join(d, time.strftime("%m%d_%H%M%S") + "_서버확인.png"))
+        except Exception:
+            pass
+        return False
 
     def _disconnect_seen(self):
         """'서버와 접속이 끊겼습니다' 문구 (images 폴더의 서버끊김*.png) 가 화면에 보이는지"""
@@ -5667,11 +5693,17 @@ class ImageMacroApp:
         if self._disconnect_seen():
             self._srv_log(f"🔌 '서버와 접속이 끊겼습니다' 문구 보임 {why}")
             return True
-        st = self._server_online(True)
-        if st is False:
-            self._srv_log(f"🔌 접속기에서 서버가 온라인이 아님 {why}")
-            return True
-        return False
+        # 잘못 판단하면 받는 캐릭터까지 꺼 버리니까: 20초 간격으로 3번 다 '온라인 아님'일 때만
+        for k in range(3):
+            st = self._server_online(True)
+            if st is not False:
+                return False
+            if k < 2:
+                self._srv_log(f"🔍 접속기 서버 온라인이 안 보임 {why} → 20초 뒤 다시 확인 ({k + 1}/3)")
+                if not self._wait(20):
+                    return False
+        self._srv_log(f"🔌 접속기에서 서버가 온라인이 아님 (3번 확인) {why}")
+        return True
 
     def _srv_watch(self):
         """돌리는 중 20초마다 '접속 끊김' 문구 확인 (문구 그림이 있을 때만)"""
@@ -5804,7 +5836,7 @@ class ImageMacroApp:
             pass
         return True
 
-    def _recover_server(self):
+    def _recover_server(self, resume=False):
         """서버 끊김 → 창 다 끄기 → 서버 온라인 될 때까지 기다리기 → 받는 캐릭터 켜기 → 시나리오2부터 다시"""
         self._recovering = True
         self.running = True
@@ -5812,8 +5844,13 @@ class ImageMacroApp:
         try:
             self.stop_flag.clear()
             self.ui(lambda: self.set_status("🔌 서버 끊김 → 복구 중 (F8 정지)", "#ffeaa7"))
+            try:
+                with open(os.path.join(BASE_DIR, "복구중.txt"), "w", encoding="utf-8") as f:
+                    f.write(str(int(time.time())))
+            except Exception:
+                pass
             pos = None
-            rects = self._b_window_rects()
+            rects = [] if resume else self._b_window_rects()
             if rects:
                 # 받는 캐릭터 창 자리 기억 (여러 개면 가장 큰 창)
                 rr = max(rects, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
@@ -5829,7 +5866,8 @@ class ImageMacroApp:
                                                      encoding="utf-8").read().strip().split(","))[:2]
                 except Exception:
                     pos = None
-            self._close_all_lineage()
+            if not resume:
+                self._close_all_lineage()
             self._srv_log("⏳ 서버 온라인 될 때까지 30초마다 접속기 ↻ 눌러 확인")
             t0 = time.time()
             last_note = t0
@@ -5851,8 +5889,13 @@ class ImageMacroApp:
             if not self._wait(60):
                 return
             acc = self._recv_account()
+            if self._list_lineage_hwnds():
+                self._srv_log("받는 캐릭터 창이 이미 켜져 있음 (손으로 켬) → 접속은 건너뜀")
+                acc = "skip"
             cfg = getattr(self, "_last_cfg", None) or {"game_keys": False, "step_gap": 0.5, "name_len": 8}
-            if not acc:
+            if acc == "skip":
+                pass
+            elif not acc:
                 self._srv_log("⚠ 받는계정.txt 가 없음 → 받는 캐릭터는 직접 켜 주세요 (2분 뒤 시나리오 시작)")
                 if not self._wait(120):
                     return
@@ -5877,6 +5920,10 @@ class ImageMacroApp:
             self._srv_flag = False
             self.running = False
             if ok_restart and not self.stop_flag.is_set():
+                try:
+                    os.remove(os.path.join(BASE_DIR, "복구중.txt"))
+                except Exception:
+                    pass
                 self._srv_log("▶ 서버 복구 끝 → 시나리오2부터 다시 시작")
                 self.ui(lambda: self._run_chain("s2"))
             else:
@@ -6042,6 +6089,22 @@ class ImageMacroApp:
         self._last_cfg = cfg
         self._srv_flag = False
         self._srv_recover = False
+        try:
+            if cfg.get("acc_source") == "csv" and sys.platform == "win32" and not self._list_lineage_hwnds():
+                # 시작할 때 리니지M 창이 하나도 없음 = 받는 캐릭터가 꺼져 있음 → 받는계정.txt 로 먼저 켜기
+                _ra = self._recv_account()
+                if _ra:
+                    try:
+                        _pos = tuple(int(v) for v in open(os.path.join(BASE_DIR, "받는창위치.txt"),
+                                                         encoding="utf-8").read().strip().split(","))[:2]
+                    except Exception:
+                        _pos = None
+                    self._srv_log("받는 캐릭터 창이 없음 → 받는계정.txt 로 먼저 켜기")
+                    self._srv_log("✅ 받는 캐릭터 켬" if self._recv_login(_ra, cfg, _pos) else "⚠ 받는 캐릭터 켜기 실패 → 그대로 진행")
+                else:
+                    self._srv_log("⚠ 받는 캐릭터 창이 없음 (받는계정.txt 도 없음) → 거래가 안 될 수 있음")
+        except Exception:
+            pass
         try:
             while not self.stop_flag.is_set():
                 loop += 1
@@ -6671,7 +6734,17 @@ def main():
         root.after(200, lambda: app.load(path))
     if "--setup" in sys.argv:
         root.after(1500, app.layout_setup)          # 화면세팅.bat → 켜자마자 화면 세팅
-    if "--autostart" in sys.argv:
+    _rec = os.path.join(BASE_DIR, "복구중.txt")
+    _resume = False
+    try:
+        _resume = os.path.exists(_rec) and time.time() - int(open(_rec).read().strip() or 0) < 3 * 3600
+    except Exception:
+        _resume = False
+    if "--autostart" in sys.argv and _resume:
+        # 서버 복구 중에 업데이트로 다시 켬 → 복구 이어서 (창은 다시 안 끔)
+        root.after(4000, lambda: threading.Thread(target=app._recover_server, kwargs={"resume": True},
+                                                  daemon=True).start())
+    elif "--autostart" in sys.argv:
         root.after(4000, app.start)                 # 업데이트 후 다시 켬 → 하던 것 이어서 실행
     root.after(8000, app._upd_check)                # 새 버전 확인 (1분마다)
     root.after(15000, app._srv_watch)               # 서버 끊김 문구 확인 (20초마다)

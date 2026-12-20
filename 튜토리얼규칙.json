@@ -1,5 +1,5 @@
 {
- "version": "v119",
+ "version": "v120",
  "steps": [
   {
    "key": "출석",
@@ -5883,6 +5883,146 @@
          1.1
         ]
        }
+      },
+      {
+       "scroll": 0,
+       "memo": "그림리퍼 눌러도 대화 안 뜸 → (노트북) 그림리퍼 발밑 쪽으로 걷기 (퀘스트창에 클릭 먹힘 방지)",
+       "when": {
+        "image": "규_리퍼대화퀘.png",
+        "threshold": 0.7,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       },
+       "target": {
+        "image": "규_그림리퍼.png",
+        "threshold": 0.68,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 95,
+        "scales": [
+         0.9,
+         1.0,
+         1.1
+        ]
+       },
+       "unless": [
+        {
+         "image": "규_대화끝내기.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "규_이동확인문구.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "규_소지품안내.png",
+         "threshold": 0.93,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "규_그림리퍼.png",
+         "threshold": 0.68,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0,
+         "area": [
+          2,
+          100,
+          214,
+          250
+         ],
+         "scales": [
+          0.9,
+          1.0,
+          1.1
+         ]
+        }
+       ],
+       "use_click_at": false,
+       "click_at": null,
+       "hold_key": "",
+       "hold_sec": 1.0,
+       "clicks": 1,
+       "cooldown": 6,
+       "finish": false,
+       "max_tries": 0,
+       "fallback_at": null,
+       "fallback_use_walk": false,
+       "fallback_times": 2,
+       "max_fires": 12,
+       "after_rule": "그림리퍼와 대화 (0/1) → 그림리퍼 클릭 (말 머리)",
+       "pause_if": [
+        {
+         "image": "마_다이아0.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "마_다이아.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0,
+         "area": [
+          564,
+          126,
+          792,
+          354
+         ]
+        },
+        {
+         "image": "마_다이아선택.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "마_인벤.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0,
+         "area": [
+          552,
+          344,
+          633,
+          419
+         ]
+        }
+       ],
+       "pause_max": 40,
+       "pause_need": {
+        "image": "마_다이아0.png",
+        "threshold": 0.85,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       },
+       "lap_only": true,
+       "after_gap": 2.3
       },
       {
        "scroll": 0,
