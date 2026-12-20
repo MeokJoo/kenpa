@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "106"
+APP_VERSION = "107"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -1131,7 +1131,7 @@ class ImageMacroApp:
         sf = ttk.Frame(r)
         sf.grid(row=5, column=0, columnspan=2, sticky="ew", **pad)
         ttk.Label(sf, text="시나리오:", font=("맑은 고딕", 10, "bold")).pack(side="left", padx=2)
-        self.scen_var = tk.StringVar(value=SCENARIOS[0][0])
+        self.scen_var = tk.StringVar(value=SCENARIOS[1][0])
         cb = ttk.Combobox(sf, textvariable=self.scen_var, values=[n for n, _ in SCENARIOS], state="readonly", width=26)
         cb.pack(side="left", padx=2)
         cb.bind("<<ComboboxSelected>>", lambda e: self.switch_scenario())
@@ -5999,7 +5999,7 @@ def main():
     _trace("② 창 만듦")
     app = ImageMacroApp(root)
     _trace("③ 화면 구성 완료")
-    default = os.path.join(BASE_DIR, "시나리오.json")
+    default = os.path.join(BASE_DIR, "시나리오2.json")
     _args = [a for a in sys.argv[1:] if a not in ("--setup", "--autostart")]
     path = _args[0] if _args else (default if os.path.exists(default) else None)
     if path:
