@@ -1,5 +1,5 @@
 {
- "version": "v101",
+ "version": "v102",
  "steps": [
   {
    "key": "출석",
@@ -11108,6 +11108,99 @@
          208,
          145
         ]
+       },
+       "target": null,
+       "unless": [
+        {
+         "image": "마_숫자판MAX.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "마_거래링.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "s2_거래글자.png",
+         "threshold": 0.75,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "s2_거래글자2.png",
+         "threshold": 0.75,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "규_대화끝내기.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "규_이동확인문구.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "마_ewfw목록.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "마_개인거래.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        }
+       ],
+       "use_click_at": false,
+       "click_at": null,
+       "hold_key": "",
+       "hold_sec": 1.0,
+       "clicks": 1,
+       "cooldown": 4,
+       "finish": false,
+       "max_tries": 0,
+       "fallback_at": null,
+       "fallback_use_walk": false,
+       "fallback_times": 2,
+       "max_fires": 5,
+       "after_rule": "",
+       "before_rule": "받는 창(B): 거래 신청 → 수락"
+      },
+      {
+       "scroll": 0,
+       "memo": "좌측 '선택 대상' 탭 열기 (꺼진 탭)",
+       "when": {
+        "image": "s2_선택대상탭_꺼짐.png",
+        "threshold": 0.85,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
        },
        "target": null,
        "unless": [
