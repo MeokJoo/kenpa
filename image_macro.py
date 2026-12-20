@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "116"
+APP_VERSION = "117"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -1451,7 +1451,17 @@ class ImageMacroApp:
         self.set_status("🔁 " + ("시나리오2 끝 → 시나리오1(새 계정 만들기) 시작" if which == "s1"
                                else "05시 지남 → 시나리오2(기존 계정 다이아) 시작"), "#74b9ff")
         self._chain_starting = True
-        self.root.after(3000, self.start)
+
+        def _go():
+            self.start()
+            if not self.running:
+                # 시작 못 함 (그림 없음 등 알림창) → 기록에 남김
+                try:
+                    with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                        f.write(time.strftime("%H:%M:%S ") + "⛔ 자동 넘어가기: " + name + " 시작 못 함 (매크로 창에 뜬 알림 확인)\n")
+                except Exception:
+                    pass
+        self.root.after(3000, _go)
 
     def toggle_chain(self):
         self._chain_on = bool(self.chain_var.get())
@@ -4580,6 +4590,15 @@ class ImageMacroApp:
         if t == "watch":
             return self._run_watch(s, templates)
         if t == "smart":
+            if LAPTOP and getattr(self, "_place_failed", False):
+                # 노트북: 아까 창을 못 옮겼으면(가운데에 떠서 Pp 창을 가림) → 규칙 시작 전에 한 번 더 왼쪽 아래로
+                def _lgp(m):
+                    try:
+                        with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                            f.write(time.strftime("%H:%M:%S ") + m + "\n")
+                    except Exception:
+                        pass
+                self._place_failed = not self._place_new_client(_lgp)
             return self._run_smart(s, templates)
         if t == "touch_new":
             def _lg2(m):
@@ -4598,7 +4617,13 @@ class ImageMacroApp:
                 except Exception:
                     pass
             self._close_res_panel()
-            self._place_new_client(_lg)
+            ok = self._place_new_client(_lg)
+            for _k in range(3 if LAPTOP else 0):
+                # 노트북: 해상도 바꾼 직후엔 창이 아직 움직이는 중이라 못 옮길 때가 있음 → 2초 뒤 다시
+                if ok or not self._wait(2.0):
+                    break
+                ok = self._place_new_client(_lg)
+            self._place_failed = not ok
             return True
         if t == "clear":
             self._clear_field(s.get("count", 30))
@@ -5748,6 +5773,12 @@ class ImageMacroApp:
                     self._client_hwnd = None          # 새 계정 → 새 게임 창을 다시 찾음
                     _nid = gen_id_kr()                  # 아이디 = ajrwn + 숫자3 + 영어1, 비번 = 아이디와 같게
                     acc = {"id": _nid, "pw": _nid, "name": gen_name()}
+                    self._place_failed = False
+                    try:
+                        with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                            f.write(time.strftime("%H:%M:%S ") + f"🆕 시나리오1 새 계정 {_nid} (캐릭터 {acc['name']}) 시작\n")
+                    except Exception:
+                        pass
                 self.last_acc = acc
                 self._name_len_cfg = cfg.get("name_len", 8)
                 used = bool(first and resume_acc)
@@ -5810,6 +5841,12 @@ class ImageMacroApp:
                         except Exception:
                             pass
                         fail_streak += 1
+                        try:
+                            with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                                f.write(time.strftime("%H:%M:%S ") + f"⚠ 시나리오1 {i + 1}단계 실패 ({s.get('memo') or s.get('image', '')}): {r}"[:220]
+                                        + f" → 게임 끄고 새 계정 (연속 {fail_streak}번째)\n")
+                        except Exception:
+                            pass
                         if fail_streak >= 5:
                             error = f"연속 {fail_streak}번 실패 ({i + 1}단계: {r}) → 멈춤. 막힘기록 폴더 확인"
                             result = f"{i + 1}단계 실패"
@@ -5880,6 +5917,11 @@ class ImageMacroApp:
                         pass
                 elif used:
                     self._log_account(acc, f"[{from_index + 1}단계부터 이어서] {result}" if first else result)
+                    try:
+                        with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                            f.write(time.strftime("%H:%M:%S ") + f"🆕 시나리오1 {acc['id']} 결과: {result}"[:220] + "\n")
+                    except Exception:
+                        pass
                 if self.stop_flag.is_set():
                     break
                 if not cfg["repeat"] or loop < cfg["repeat"]:
@@ -5889,6 +5931,12 @@ class ImageMacroApp:
             error = f"오류: {e}"
         finally:
             self.running = False
+            if error:
+                try:
+                    with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                        f.write(time.strftime("%H:%M:%S ") + f"⛔ 매크로 멈춤: {error}"[:250] + "\n")
+                except Exception:
+                    pass
             stopped = self.stop_flag.is_set()
 
             nxt_chain = getattr(self, "_chain_next", None)
