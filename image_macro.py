@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "105"
+APP_VERSION = "106"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -3414,7 +3414,7 @@ class ImageMacroApp:
                 pass
         threading.Thread(target=work, daemon=True).start()
         try:
-            self.root.after(10 * 60 * 1000, self._upd_check)
+            self.root.after(60 * 1000, self._upd_check)
         except Exception:
             pass
 
@@ -6008,7 +6008,7 @@ def main():
         root.after(1500, app.layout_setup)          # 화면세팅.bat → 켜자마자 화면 세팅
     if "--autostart" in sys.argv:
         root.after(4000, app.start)                 # 업데이트 후 다시 켬 → 하던 것 이어서 실행
-    root.after(8000, app._upd_check)                # 새 버전 확인 (10분마다)
+    root.after(8000, app._upd_check)                # 새 버전 확인 (1분마다)
     root.deiconify()
     root.lift()
     _trace("④ 창 표시 · 대기 시작")
