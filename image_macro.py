@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "127"
+APP_VERSION = "128"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -3689,7 +3689,7 @@ class ImageMacroApp:
             if left[0] <= 0:
                 _close(True)
                 return
-            cnt.set(f"{left[0]}초 뒤 업데이트합니다" + (" (하던 것 멈춤 → 업데이트 → 다시 켜서 이어서)" if was else ""))
+            cnt.set(f"{left[0]}초 뒤 업데이트합니다" + (" (지금 계정 끝나면 업데이트 → 다시 켜서 이어서)" if was else ""))
             left[0] -= 1
             d.after(1000, _tick)
         _tick()
@@ -3707,12 +3707,20 @@ class ImageMacroApp:
 
         def work():
             try:
+                if self.running and not getattr(self, "_recovering", False):
+                    # 하던 계정은 끝까지 하고 멈춤 (중간에 끊으면 그 계정 게임 창이 남아 창이 3개 됨)
+                    self._upd_pending = True
+                    self.ui(lambda: self.status.set("업데이트: 지금 계정 끝나면 업데이트 (최대 10분)"))
+                    end = time.time() + 600
+                    while self.running and time.time() < end:
+                        time.sleep(0.5)
                 if self.running:
                     self.stop_flag.set()
                     self.ui(lambda: self.status.set("업데이트: 지금 하던 것 멈추는 중..."))
                     end = time.time() + 120
                     while self.running and time.time() < end:
                         time.sleep(0.5)
+                self._upd_pending = False
                 try:
                     self._ensure_prev_closed()        # 하던 계정 게임 창은 끄고 (다시 켜면 다음 계정부터)
                 except Exception:
@@ -6201,6 +6209,26 @@ class ImageMacroApp:
         self._srv_flag = False
         self._srv_recover = False
         try:
+            # 업데이트·재시작 전에 하던 계정 게임 창이 남아 있으면 기억해 둠 → 첫 계정 전에 끔 (창 3개 방지)
+            if sys.platform == "win32" and not getattr(self, "_client_hwnd", None):
+                import ctypes
+                from ctypes import wintypes
+                _h = int(open(os.path.join(BASE_DIR, "새창.txt")).read().strip())
+                _u = ctypes.windll.user32
+                if _h and _u.IsWindow(_h) and _h in self._list_lineage_hwnds():
+                    _rc = wintypes.RECT()
+                    _u.GetWindowRect(_h, ctypes.byref(_rc))
+                    try:
+                        _bp = tuple(int(v) for v in open(os.path.join(BASE_DIR, "받는창위치.txt"),
+                                                         encoding="utf-8").read().strip().split(","))[:2]
+                    except Exception:
+                        _bp = None
+                    if not _bp or abs(_rc.left - _bp[0]) > 20 or abs(_rc.top - _bp[1]) > 20:
+                        self._client_hwnd = _h
+                        self._srv_log("🧹 재시작 전에 하던 계정 게임 창이 남아 있음 → 첫 계정 전에 끔")
+        except Exception:
+            pass
+        try:
             if cfg.get("acc_source") == "csv" and sys.platform == "win32" and not self._list_lineage_hwnds():
                 # 시작할 때 리니지M 창이 하나도 없음 = 받는 캐릭터가 꺼져 있음 → 받는계정.txt 로 먼저 켜기
                 _ra = self._recv_account()
@@ -6231,6 +6259,10 @@ class ImageMacroApp:
                             f.write(time.strftime("%H:%M:%S ") + "🌅 05시 지남 → 시나리오2(기존 계정 다이아)로 돌아감\n")
                     except Exception:
                         pass
+                    break
+                if getattr(self, "_upd_pending", False):
+                    # 업데이트 기다리는 중 → 계정 하나 끝난 지금 멈춤 (게임 창이 안 남게)
+                    self.stop_flag.set()
                     break
                 if loop == 1:
                     acc_ensure_today()            # accounts.csv에 오늘 날짜 칸(N) 만들기
