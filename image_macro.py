@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "129"
+APP_VERSION = "130"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -146,6 +146,11 @@ def lap_transform_steps(steps):
             r["also_grace"] = float(recv.get("also_grace", 8))
         for kk in ("when", "target", "also", "pause_need"):
             spec(r.get(kk))
+        for kk in ("when", "target"):
+            _sp = r.get(kk)
+            if isinstance(_sp, dict) and _sp.get("image") in (recv.get("images") or []):
+                # 받는 캐릭터 이름은 게임 화면 가운데쪽에서만 찾음 (아래 채팅 글자에 같은 이름이 떠도 안 누름)
+                _sp["area"] = list(recv.get("area") or [0, 40, 860, 335])
         for kk in ("unless", "pause_if"):
             for sp in r.get(kk) or []:
                 spec(sp)
@@ -2924,6 +2929,19 @@ class ImageMacroApp:
                             cx, cy = p[0] + r["when"]["offset_x"], p[1] + r["when"]["offset_y"]
                         else:
                             continue
+                        if cx is not None and not any(isinstance(r.get(_k), dict) and r[_k].get("win") == "B"
+                                                      for _k in ("when", "target")):
+                            # 게임 창 밖(바탕화면·작업표시줄·다른 창)은 절대 안 누름 (받는 창 B 규칙은 빼고)
+                            try:
+                                _gl, _gt = frame[1], frame[2]
+                                _gh, _gw = frame[0].shape[:2]
+                                if not (_gl <= cx < _gl + _gw and _gt <= cy < _gt + _gh):
+                                    if not _dbg.get(("out", r["memo"])):
+                                        _dbg[("out", r["memo"])] = 1
+                                        log(f"… ({r['memo']}: 누를 자리가 게임 창 밖 ({int(cx)},{int(cy)}) → 안 누름)")
+                                    continue
+                            except Exception:
+                                pass
                         if r.get("auto_off_check") and cx is not None and self._auto_on_sure(cx, cy):
                             continue        # AUTO가 이미 켜져 있음(주황색) → 누르면 꺼지니까 안 누름
                         if cx is not None and roi.get("anchor") and not r.get("allow_arrow"):
@@ -6320,6 +6338,7 @@ class ImageMacroApp:
                             break
                         continue
                     acc = acc_queue.pop(0)
+                    self._ensure_prev_closed()        # 지난 계정이 시간 초과 등으로 끝나 창이 남아 있으면 먼저 끔 (창 3개 방지)
                     self._client_hwnd = None
                     self._create = False
                     acc.setdefault("name", "")
@@ -6344,6 +6363,7 @@ class ImageMacroApp:
                 elif first and resume_acc:
                     acc = resume_acc
                 else:
+                    self._ensure_prev_closed()        # 지난 계정 창이 남아 있으면 먼저 끔
                     self._client_hwnd = None          # 새 계정 → 새 게임 창을 다시 찾음
                     _nid = gen_id_kr()                  # 아이디 = ajrwn + 숫자3 + 영어1, 비번 = 아이디와 같게
                     acc = {"id": _nid, "pw": _nid, "name": gen_name()}
