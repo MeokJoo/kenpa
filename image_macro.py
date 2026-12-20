@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "128"
+APP_VERSION = "129"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -2492,6 +2492,7 @@ class ImageMacroApp:
         stuck = {"stage": 0, "t": 0.0}
         _dbg = {}                  # 걷기 규칙이 왜 안 움직였는지 한 번씩만 기록
         recent_fires = []          # (시각, 규칙 이름) — 같은 버튼만 계속 누르는지 보기
+        kill_burst_rules = [r for r in always_rules if r.get("kill_burst")]
         fired_names = set()
         also_block = {}
         tries = {}
@@ -2707,6 +2708,15 @@ class ImageMacroApp:
                         log(f"⛔ 같은 버튼만 2분 넘게 반복 ({names}) → 게임 끄고 다음 계정")
                         recent_fires.clear()
                         force_kill = True
+                if not force_kill and recent_fires:
+                    # 게임이 꼬여서 같은 안내만 계속 뜨는 규칙 (예: 소지품이 열려 있는데 '소지품 버튼을 눌러주세요')
+                    for _kr in kill_burst_rules:
+                        _kn, _ks = _kr["kill_burst"]
+                        if sum(1 for _t, _m in recent_fires if _m == _kr["memo"] and now - _t <= _ks) >= _kn:
+                            log(f"⛔ '{_kr['memo']}' {_ks}초 안에 {_kn}번 → 게임이 꼬임 → 게임 끄고 다음 계정")
+                            recent_fires.clear()
+                            force_kill = True
+                            break
                 if not s.get("no_stuck_guard") or force_kill:
                     gl, gt, so = frame[1], frame[2], frame[3].get("scene_org")
                     def scr(sx, sy):

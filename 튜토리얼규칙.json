@@ -1,5 +1,5 @@
 {
- "version": "v122",
+ "version": "v123",
  "steps": [
   {
    "key": "출석",
@@ -147,7 +147,11 @@
         "offset_x": 0,
         "offset_y": 0
        },
-       "no_confirm": true
+       "no_confirm": true,
+       "kill_burst": [
+        6,
+        30
+       ]
       },
       {
        "scroll": 0,
@@ -3628,7 +3632,11 @@
         "offset_x": 0,
         "offset_y": 0
        },
-       "no_confirm": true
+       "no_confirm": true,
+       "kill_burst": [
+        6,
+        30
+       ]
       },
       {
        "scroll": 0,
