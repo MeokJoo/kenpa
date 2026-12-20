@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "121"
+APP_VERSION = "122"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -4172,7 +4172,7 @@ class ImageMacroApp:
                 if n:
                     b = ctypes.create_unicode_buffer(n + 1)
                     u.GetWindowTextW(h, b, n + 1)
-                    if b.value.strip().startswith("리니지M"):
+                    if b.value.strip().startswith("리니지M") and "접속기" not in b.value:
                         out.add(h)
                 return True
             u.EnumWindows(cb, 0)
@@ -5705,8 +5705,77 @@ class ImageMacroApp:
         self._srv_log(f"🔌 접속기에서 서버가 온라인이 아님 (3번 확인) {why}")
         return True
 
+    def _dismiss_error_popups(self):
+        """게임이 비정상 종료될 때 뜨는 창 자동으로 닫기:
+        'LineageM.exe - 0xE0000014' (ncguard 기록 창), 접속기 'OwnedGameExited' 같은 알림창"""
+        if sys.platform != "win32":
+            return 0
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        found = []
+
+        def _txt(h):
+            n = u.GetWindowTextLengthW(h)
+            b = ctypes.create_unicode_buffer(n + 1)
+            u.GetWindowTextW(h, b, n + 1)
+            return b.value.strip()
+
+        def _cls(h):
+            b = ctypes.create_unicode_buffer(64)
+            u.GetClassNameW(h, b, 64)
+            return b.value
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def cb(h, _l):
+            try:
+                if not u.IsWindowVisible(h):
+                    return True
+                t = _txt(h)
+                if t.startswith("LineageM.exe") or (t == "리니지M 접속기" and _cls(h) == "#32770"):
+                    found.append((h, t))
+            except Exception:
+                pass
+            return True
+        try:
+            u.EnumWindows(cb, 0)
+        except Exception:
+            return 0
+        for h, t in found:
+            msg = ""
+            try:
+                parts = []
+
+                @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+                def ccb(c, _l):
+                    if _cls(c) == "Static":
+                        x = _txt(c)
+                        if x:
+                            parts.append(x)
+                    return True
+                u.EnumChildWindows(h, ccb, 0)
+                msg = " ".join(parts)[:80]
+            except Exception:
+                pass
+            try:
+                u.PostMessageW(h, 0x0010, 0, 0)          # WM_CLOSE (= 확인/닫기)
+            except Exception:
+                pass
+            seen = self.__dict__.setdefault("_popup_seen", set())
+            if h in seen:
+                continue
+            seen.add(h)
+            self._srv_log(f"🧯 오류 알림창 닫음: {t}" + (f" ({msg})" if msg else "")
+                          + " — 게임이 비정상으로 꺼질 때 뜨는 창")
+        return len(found)
+
     def _srv_watch(self):
         """돌리는 중 20초마다 '접속 끊김' 문구 확인 (문구 그림이 있을 때만)"""
+        try:
+            if self.running or getattr(self, "_recovering", False):
+                self._dismiss_error_popups()
+        except Exception:
+            pass
         try:
             if self.running and not getattr(self, "_srv_flag", False) and not getattr(self, "_recovering", False):
                 if self._disconnect_seen():
@@ -6170,6 +6239,10 @@ class ImageMacroApp:
                     self._client_hwnd = None
                     self._create = False
                     acc.setdefault("name", "")
+                    try:
+                        self._dismiss_error_popups()
+                    except Exception:
+                        pass
                     try:
                         with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
                             f.write(time.strftime("%H:%M:%S ") + f"👤 {acc.get('no') or ''}번 {acc['id']} 시작"
