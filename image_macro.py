@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "114"
+APP_VERSION = "115"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -2843,6 +2843,23 @@ class ImageMacroApp:
                             if t2 is None:
                                 continue
                             cx, cy = t2[0] + r["target"]["offset_x"], t2[1] + r["target"]["offset_y"]
+                            _tw = r.get("toward")
+                            if _tw and roi.get("anchor"):
+                                # 목표(예: 받는 캐릭터 자리)가 안 보일 때 → 내 캐릭터(화면 가운데)에서 그쪽으로 한 칸만 걷기
+                                _ax, _ay = roi["anchor"]
+                                _ccx, _ccy = _ax + _tw["center"][0], _ay + _tw["center"][1]
+                                _dx, _dy = cx - _ccx, cy - _ccy
+                                _d = (_dx * _dx + _dy * _dy) ** 0.5
+                                if _d < float(_tw.get("near", 60)):
+                                    continue
+                                _st = float(_tw.get("step", 100))
+                                _av = _tw.get("avoid")          # 누르면 안 되는 곳(NPC 몸) 근처면 더 멀리 찍음
+                                for _k in range(3):
+                                    _s = min(_d, _st) / _d
+                                    cx, cy = int(_ccx + _dx * _s), int(_ccy + _dy * _s)
+                                    if not _av or ((cx - t2[0] - _av[0]) ** 2 + (cy - t2[1] - _av[1]) ** 2) ** 0.5 > _av[2]:
+                                        break
+                                    _st += 60
                         elif r.get("hold_key"):
                             cx = cy = None
                         elif p is not None:

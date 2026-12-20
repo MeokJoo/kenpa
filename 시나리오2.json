@@ -898,6 +898,122 @@
      },
      {
       "scroll": 0,
+      "memo": "Pplhmlze 안 보임 → 게라드 기준으로 Pp 쪽으로 한 칸 걷기 (노트북)",
+      "when": null,
+      "target": {
+       "image": "s2_게라드이름.png",
+       "threshold": 0.85,
+       "pos": null,
+       "radius": 0,
+       "offset_x": -127,
+       "offset_y": 48
+      },
+      "unless": [
+       {
+        "image": "마_ewfw.png",
+        "threshold": 0.72,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       },
+       {
+        "image": "마_ewfw2.png",
+        "threshold": 0.72,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       },
+       {
+        "image": "마_ewfw3.png",
+        "threshold": 0.72,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       },
+       {
+        "image": "마_ewfw목록.png",
+        "threshold": 0.85,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       },
+       {
+        "image": "마_받는대상이름.png",
+        "threshold": 0.8,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       },
+       {
+        "image": "마_개인거래.png",
+        "threshold": 0.85,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       },
+       {
+        "image": "마_숫자판MAX.png",
+        "threshold": 0.85,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       },
+       {
+        "image": "규_대화끝내기.png",
+        "threshold": 0.85,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       },
+       {
+        "image": "마_메뉴X.png",
+        "threshold": 0.85,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       }
+      ],
+      "use_click_at": false,
+      "click_at": null,
+      "hold_key": "",
+      "hold_sec": 1.0,
+      "clicks": 1,
+      "cooldown": 4,
+      "finish": false,
+      "max_tries": 0,
+      "fallback_at": null,
+      "fallback_use_walk": false,
+      "fallback_times": 2,
+      "max_fires": 4,
+      "after_rule": "우편함 끝 → 닫기",
+      "before_rule": "받는 창(B): 거래 신청 → 수락",
+      "lap_only": true,
+      "after_gap": 8,
+      "toward": {
+       "center": [
+        342,
+        222
+       ],
+       "step": 100,
+       "near": 70,
+       "avoid": [
+        0,
+        45,
+        50
+       ]
+      }
+     },
+     {
+      "scroll": 0,
       "memo": "'개인 거래가 완료되었습니다' → 클라이언트 X",
       "when": {
        "image": "마_거래완료.png",
