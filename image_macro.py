@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "109"
+APP_VERSION = "110"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -459,6 +459,47 @@ def acc_set_valid(acc_id, v):
         pass
 
 
+def acc_restore_unlisted(ids):
+    """뺄계정.txt로 뺐던 계정이 이제 목록에 없으면 → 버린계정.csv에서 accounts.csv로 되돌림 (순번은 맨 뒤)"""
+    bp = os.path.join(BASE_DIR, "버린계정.csv")
+    if not os.path.exists(bp):
+        return
+    try:
+        with _ACC_LOCK:
+            with open(bp, encoding="utf-8-sig") as f:
+                rows = [r for r in csv.reader(f) if r]
+            if not rows:
+                return
+            bh, bb = rows[0], rows[1:]
+            back = [r for r in bb if len(r) > 1 and r[-1] == "뺄계정.txt에 적음" and r[1].strip() not in ids]
+            if not back:
+                return
+            head, body = acc_table_load()
+            have = {r[1].strip() for r in body}
+            ni = head.index("순번") if "순번" in head else None
+            di = head.index("담당") if "담당" in head else None
+            mx = max([_int_or(r[ni], 0) for r in body] + [0]) if ni is not None else 0
+            for r in back:
+                if r[1].strip() in have:
+                    continue
+                nr = (r[:7] + [""] * 7)[:7] + [""] * (len(head) - 7)
+                if ni is not None:
+                    mx += 1
+                    nr[ni] = str(mx)
+                if di is not None and len(r) > 7:
+                    nr[di] = r[7]
+                body.append(nr)
+            acc_table_save(head, body)
+            keep = [r for r in bb if r not in back]
+            with open(bp, "w", encoding="utf-8-sig", newline="") as f:
+                csv.writer(f).writerows([bh] + keep)
+        with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%H:%M:%S ") + "♻ 뺄계정.txt에서 지워짐 → accounts.csv로 되돌림: "
+                    + ", ".join(r[1] for r in back) + " (순번 맨 뒤)\n")
+    except Exception:
+        pass
+
+
 def acc_drop_listed():
     """뺄계정.txt(깃으로 같이 받음)에 적힌 아이디 → accounts.csv에서 빼고 버린계정.csv로 옮김
     반환: 뺄 아이디 모음 (대기열에서도 건너뜀)"""
@@ -470,7 +511,8 @@ def acc_drop_listed():
                 if ln:
                     ids.add(ln.split()[0].split(",")[0])
     except Exception:
-        return ids
+        pass
+    acc_restore_unlisted(ids)
     if not ids or not os.path.exists(ACCOUNTS_CSV):
         return ids
     try:
