@@ -1,5 +1,5 @@
 {
- "version": "v121",
+ "version": "v122",
  "steps": [
   {
    "key": "출석",
@@ -24,6 +24,48 @@
     "always": {
      "memo": "",
      "rules": [
+      {
+       "scroll": 0,
+       "memo": "죽음 → '사망 패널티' 창 → 재시작",
+       "when": {
+        "image": "규_사망패널티.png",
+        "threshold": 0.85,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0,
+        "scales": [
+         0.8,
+         1.0
+        ]
+       },
+       "target": {
+        "image": "규_재시작.png",
+        "threshold": 0.8,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0,
+        "scales": [
+         0.8,
+         1.0
+        ]
+       },
+       "unless": [],
+       "use_click_at": false,
+       "click_at": null,
+       "hold_key": "",
+       "hold_sec": 1.0,
+       "clicks": 1,
+       "cooldown": 4,
+       "finish": false,
+       "max_tries": 0,
+       "fallback_at": null,
+       "fallback_use_walk": false,
+       "fallback_times": 2,
+       "max_fires": 0,
+       "after_rule": ""
+      },
       {
        "scroll": 0,
        "memo": "'소지품 버튼을 눌러주세요' → 소지품",
@@ -1195,6 +1237,48 @@
     "always": {
      "memo": "",
      "rules": [
+      {
+       "scroll": 0,
+       "memo": "죽음 → '사망 패널티' 창 → 재시작",
+       "when": {
+        "image": "규_사망패널티.png",
+        "threshold": 0.85,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0,
+        "scales": [
+         0.8,
+         1.0
+        ]
+       },
+       "target": {
+        "image": "규_재시작.png",
+        "threshold": 0.8,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0,
+        "scales": [
+         0.8,
+         1.0
+        ]
+       },
+       "unless": [],
+       "use_click_at": false,
+       "click_at": null,
+       "hold_key": "",
+       "hold_sec": 1.0,
+       "clicks": 1,
+       "cooldown": 4,
+       "finish": false,
+       "max_tries": 0,
+       "fallback_at": null,
+       "fallback_use_walk": false,
+       "fallback_times": 2,
+       "max_fires": 0,
+       "after_rule": ""
+      },
       {
        "scroll": 0,
        "memo": "채팅 이모티콘 창이 열려 있음 → X 닫기",
@@ -7603,6 +7687,48 @@
      "rules": [
       {
        "scroll": 0,
+       "memo": "죽음 → '사망 패널티' 창 → 재시작",
+       "when": {
+        "image": "규_사망패널티.png",
+        "threshold": 0.85,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0,
+        "scales": [
+         0.8,
+         1.0
+        ]
+       },
+       "target": {
+        "image": "규_재시작.png",
+        "threshold": 0.8,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0,
+        "scales": [
+         0.8,
+         1.0
+        ]
+       },
+       "unless": [],
+       "use_click_at": false,
+       "click_at": null,
+       "hold_key": "",
+       "hold_sec": 1.0,
+       "clicks": 1,
+       "cooldown": 4,
+       "finish": false,
+       "max_tries": 0,
+       "fallback_at": null,
+       "fallback_use_walk": false,
+       "fallback_times": 2,
+       "max_fires": 0,
+       "after_rule": ""
+      },
+      {
+       "scroll": 0,
        "memo": "마무리·거래 중 AUTO 켜져 있음 → 끄기",
        "when": {
         "image": "마_소지품버튼.png",
@@ -10275,6 +10401,48 @@
     "always": {
      "memo": "",
      "rules": [
+      {
+       "scroll": 0,
+       "memo": "죽음 → '사망 패널티' 창 → 재시작",
+       "when": {
+        "image": "규_사망패널티.png",
+        "threshold": 0.85,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0,
+        "scales": [
+         0.8,
+         1.0
+        ]
+       },
+       "target": {
+        "image": "규_재시작.png",
+        "threshold": 0.8,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0,
+        "scales": [
+         0.8,
+         1.0
+        ]
+       },
+       "unless": [],
+       "use_click_at": false,
+       "click_at": null,
+       "hold_key": "",
+       "hold_sec": 1.0,
+       "clicks": 1,
+       "cooldown": 4,
+       "finish": false,
+       "max_tries": 0,
+       "fallback_at": null,
+       "fallback_use_walk": false,
+       "fallback_times": 2,
+       "max_fires": 0,
+       "after_rule": ""
+      },
       {
        "scroll": 0,
        "memo": "마무리·거래 중 AUTO 켜져 있음 → 끄기",

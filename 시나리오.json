@@ -270,6 +270,48 @@
     "rules": [
      {
       "scroll": 0,
+      "memo": "죽음 → '사망 패널티' 창 → 재시작",
+      "when": {
+       "image": "규_사망패널티.png",
+       "threshold": 0.85,
+       "pos": null,
+       "radius": 0,
+       "offset_x": 0,
+       "offset_y": 0,
+       "scales": [
+        0.8,
+        1.0
+       ]
+      },
+      "target": {
+       "image": "규_재시작.png",
+       "threshold": 0.8,
+       "pos": null,
+       "radius": 0,
+       "offset_x": 0,
+       "offset_y": 0,
+       "scales": [
+        0.8,
+        1.0
+       ]
+      },
+      "unless": [],
+      "use_click_at": false,
+      "click_at": null,
+      "hold_key": "",
+      "hold_sec": 1.0,
+      "clicks": 1,
+      "cooldown": 4,
+      "finish": false,
+      "max_tries": 0,
+      "fallback_at": null,
+      "fallback_use_walk": false,
+      "fallback_times": 2,
+      "max_fires": 0,
+      "after_rule": ""
+     },
+     {
+      "scroll": 0,
       "memo": "다이아 다 씀 → 소지품 닫고 다음 단계",
       "when": {
        "image": "마_인벤.png",
@@ -1017,6 +1059,48 @@
    "always": {
     "memo": "",
     "rules": [
+     {
+      "scroll": 0,
+      "memo": "죽음 → '사망 패널티' 창 → 재시작",
+      "when": {
+       "image": "규_사망패널티.png",
+       "threshold": 0.85,
+       "pos": null,
+       "radius": 0,
+       "offset_x": 0,
+       "offset_y": 0,
+       "scales": [
+        0.8,
+        1.0
+       ]
+      },
+      "target": {
+       "image": "규_재시작.png",
+       "threshold": 0.8,
+       "pos": null,
+       "radius": 0,
+       "offset_x": 0,
+       "offset_y": 0,
+       "scales": [
+        0.8,
+        1.0
+       ]
+      },
+      "unless": [],
+      "use_click_at": false,
+      "click_at": null,
+      "hold_key": "",
+      "hold_sec": 1.0,
+      "clicks": 1,
+      "cooldown": 4,
+      "finish": false,
+      "max_tries": 0,
+      "fallback_at": null,
+      "fallback_use_walk": false,
+      "fallback_times": 2,
+      "max_fires": 0,
+      "after_rule": ""
+     },
      {
       "scroll": 0,
       "memo": "다이아 다 씀 → 소지품 닫기 (튜토리얼 계속)",
@@ -5304,6 +5388,48 @@
    "always": {
     "memo": "",
     "rules": [
+     {
+      "scroll": 0,
+      "memo": "죽음 → '사망 패널티' 창 → 재시작",
+      "when": {
+       "image": "규_사망패널티.png",
+       "threshold": 0.85,
+       "pos": null,
+       "radius": 0,
+       "offset_x": 0,
+       "offset_y": 0,
+       "scales": [
+        0.8,
+        1.0
+       ]
+      },
+      "target": {
+       "image": "규_재시작.png",
+       "threshold": 0.8,
+       "pos": null,
+       "radius": 0,
+       "offset_x": 0,
+       "offset_y": 0,
+       "scales": [
+        0.8,
+        1.0
+       ]
+      },
+      "unless": [],
+      "use_click_at": false,
+      "click_at": null,
+      "hold_key": "",
+      "hold_sec": 1.0,
+      "clicks": 1,
+      "cooldown": 4,
+      "finish": false,
+      "max_tries": 0,
+      "fallback_at": null,
+      "fallback_use_walk": false,
+      "fallback_times": 2,
+      "max_fires": 0,
+      "after_rule": ""
+     },
      {
       "scroll": 0,
       "memo": "'개인 거래가 완료되었습니다' → 클라이언트 X",
