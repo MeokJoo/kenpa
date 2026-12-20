@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "102"
+APP_VERSION = "104"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -3382,6 +3382,94 @@ class ImageMacroApp:
     def stop(self):
         self.stop_flag.set()
 
+    # ---------- 자동 업데이트 (kenpa 저장소) ----------
+    def _git(self, *args, timeout=60):
+        import subprocess
+        kw = {}
+        if sys.platform == "win32":
+            kw["creationflags"] = 0x08000000          # 검은 창 안 띄움
+        r = subprocess.run(["git", "-C", BASE_DIR] + list(args), capture_output=True, text=True,
+                           encoding="utf-8", errors="ignore", timeout=timeout, **kw)
+        return r.returncode, (r.stdout or "").strip()
+
+    def _upd_check(self):
+        """10분마다 저장소에 새 버전이 있는지 확인 → 있으면 팝업"""
+        def work():
+            try:
+                if not os.path.isdir(os.path.join(BASE_DIR, ".git")):
+                    return
+                if self._git("fetch", "-q", "origin", "main")[0] != 0:
+                    return
+                head = self._git("rev-parse", "HEAD")[1]
+                remote = self._git("rev-parse", "origin/main")[1]
+                if not remote or head == remote or getattr(self, "_upd_asked", None) == remote:
+                    return
+                # 내 쪽이 더 새 것이면(원격이 내 조상) 묻지 않음
+                if self._git("merge-base", "--is-ancestor", "origin/main", "HEAD")[0] == 0:
+                    return
+                subj = self._git("log", "-1", "--format=%s", "origin/main")[1]
+                self._upd_asked = remote
+                self.ui(lambda: self._upd_prompt(subj))
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+        try:
+            self.root.after(10 * 60 * 1000, self._upd_check)
+        except Exception:
+            pass
+
+    def _upd_prompt(self, subj):
+        was = bool(self.running)
+        msg = (f"새 버전이 올라왔습니다.\n\n  {subj}\n\n지금 업데이트하고 매크로를 다시 켤까요?"
+               + ("\n\n(돌리는 중이면: 멈춤 → 업데이트 → 다시 켜서 이어서 실행)" if was else ""))
+        if not messagebox.askyesno("매클 업데이트", msg):
+            return
+
+        def work():
+            try:
+                if self.running:
+                    self.stop_flag.set()
+                    self.ui(lambda: self.status.set("업데이트: 지금 하던 것 멈추는 중..."))
+                    end = time.time() + 120
+                    while self.running and time.time() < end:
+                        time.sleep(0.5)
+                try:
+                    self._ensure_prev_closed()        # 하던 계정 게임 창은 끄고 (다시 켜면 다음 계정부터)
+                except Exception:
+                    pass
+                rc, out = self._git("reset", "-q", "--hard", "origin/main")
+                if rc != 0:
+                    self.ui(lambda: messagebox.showerror("매클 업데이트", "업데이트 실패 (git). 업데이트.bat 으로 해 주세요."))
+                    return
+                try:
+                    with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                        f.write(time.strftime("%H:%M:%S ") + f"⬆ 업데이트 → {subj} · 다시 켬\n")
+                except Exception:
+                    pass
+                args = [sys.executable, os.path.abspath(__file__)]
+                if getattr(self, "cur_path", None):
+                    args.append(self.cur_path)
+                if was:
+                    args.append("--autostart")
+                self.ui(lambda: self._restart(args))
+            except Exception as e:
+                self.ui(lambda: messagebox.showerror("매클 업데이트", f"업데이트 실패: {e}"))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _restart(self, args):
+        import subprocess
+        try:
+            kw = {}
+            if sys.platform == "win32":
+                kw["creationflags"] = 0x00000008      # DETACHED_PROCESS
+            subprocess.Popen(args, cwd=BASE_DIR, **kw)
+        finally:
+            try:
+                self.root.destroy()
+            except Exception:
+                pass
+            os._exit(0)
+
     def _corner(self):
         x, y = self.ms.position
         if x <= 2 and y <= 2:
@@ -5051,6 +5139,25 @@ class ImageMacroApp:
         if abs(L - tx) <= 15 and abs(T - ty) <= 15:
             log(f"창 옮기기: 이미 {where}에 있음")
             return True
+        # 1) Windows 명령으로 바로 옮기기 (끌기보다 확실함)
+        _h = getattr(self, "_new_client_hwnd", None)
+        if _h and sys.platform == "win32":
+            try:
+                import ctypes
+                _wr = self._win_rect(_h)
+                if _wr:
+                    ctypes.windll.user32.SetWindowPos(_h, 0, int(_wr[0] + tx - L), int(_wr[1] + ty - T), 0, 0,
+                                                      0x0001 | 0x0004)      # NOSIZE | NOZORDER
+                    time.sleep(0.6)
+                    rc2 = self._new_client_rect()
+                    if rc2 and abs(rc2[0] - tx) <= 20 and abs(rc2[1] - ty) <= 20:
+                        log(f"창 옮기기: {where}로 옮김 ({rc2[0]},{rc2[1]})")
+                        return True
+                    if rc2:
+                        L, T, R, B = rc2
+            except Exception:
+                pass
+        # 2) 안 되면 제목줄을 잡고 끌기
         for _try in range(2):
             gx, gy = L + int(W * 0.4), T + 18          # 제목줄 빈 곳 (리니지M 글자와 ≡ 사이)
             self.ms.position = (gx, gy)
@@ -5893,12 +6000,15 @@ def main():
     app = ImageMacroApp(root)
     _trace("③ 화면 구성 완료")
     default = os.path.join(BASE_DIR, "시나리오.json")
-    _args = [a for a in sys.argv[1:] if a != "--setup"]
+    _args = [a for a in sys.argv[1:] if a not in ("--setup", "--autostart")]
     path = _args[0] if _args else (default if os.path.exists(default) else None)
     if path:
         root.after(200, lambda: app.load(path))
     if "--setup" in sys.argv:
         root.after(1500, app.layout_setup)          # 화면세팅.bat → 켜자마자 화면 세팅
+    if "--autostart" in sys.argv:
+        root.after(4000, app.start)                 # 업데이트 후 다시 켬 → 하던 것 이어서 실행
+    root.after(8000, app._upd_check)                # 새 버전 확인 (10분마다)
     root.deiconify()
     root.lift()
     _trace("④ 창 표시 · 대기 시작")

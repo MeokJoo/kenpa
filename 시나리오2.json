@@ -681,14 +681,6 @@
         "offset_y": 0
        },
        {
-        "image": "마_거래링.png",
-        "threshold": 0.85,
-        "pos": null,
-        "radius": 0,
-        "offset_x": 0,
-        "offset_y": 0
-       },
-       {
         "image": "규_대화끝내기.png",
         "threshold": 0.85,
         "pos": null,
@@ -717,22 +709,6 @@
          633,
          419
         ]
-       },
-       {
-        "image": "s2_거래글자.png",
-        "threshold": 0.75,
-        "pos": null,
-        "radius": 0,
-        "offset_x": 0,
-        "offset_y": 0
-       },
-       {
-        "image": "s2_거래글자2.png",
-        "threshold": 0.75,
-        "pos": null,
-        "radius": 0,
-        "offset_x": 0,
-        "offset_y": 0
        },
        {
         "image": "마_ewfw목록.png",
@@ -788,14 +764,6 @@
         "offset_y": 0
        },
        {
-        "image": "마_거래링.png",
-        "threshold": 0.85,
-        "pos": null,
-        "radius": 0,
-        "offset_x": 0,
-        "offset_y": 0
-       },
-       {
         "image": "규_대화끝내기.png",
         "threshold": 0.85,
         "pos": null,
@@ -824,22 +792,6 @@
          633,
          419
         ]
-       },
-       {
-        "image": "s2_거래글자.png",
-        "threshold": 0.75,
-        "pos": null,
-        "radius": 0,
-        "offset_x": 0,
-        "offset_y": 0
-       },
-       {
-        "image": "s2_거래글자2.png",
-        "threshold": 0.75,
-        "pos": null,
-        "radius": 0,
-        "offset_x": 0,
-        "offset_y": 0
        },
        {
         "image": "마_ewfw목록.png",
@@ -2633,7 +2585,7 @@
       "fallback_at": null,
       "fallback_use_walk": false,
       "fallback_times": 2,
-      "max_fires": 3,
+      "max_fires": 6,
       "after_rule": "ewfw 메뉴 → 거래",
       "after_gap": 1.5,
       "before_rule": "받는 창(B): 거래 신청 → 수락"
