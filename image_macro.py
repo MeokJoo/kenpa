@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "115"
+APP_VERSION = "116"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -2475,6 +2475,7 @@ class ImageMacroApp:
         confirm_sec = float(s.get("confirm_sec", 0))
         fired_time = {}
         stuck = {"stage": 0, "t": 0.0}
+        _dbg = {}                  # 걷기 규칙이 왜 안 움직였는지 한 번씩만 기록
         recent_fires = []          # (시각, 규칙 이름) — 같은 버튼만 계속 누르는지 보기
         fired_names = set()
         also_block = {}
@@ -2814,6 +2815,8 @@ class ImageMacroApp:
                             continue        # 노트북용에서만 쓰는 규칙
                         if r.get("lap_off"):
                             continue        # 노트북에서는 안 쓰는 규칙 (ewfw 글자로 찾는 것)
+                        if r.get("pc_only") and LAPTOP:
+                            continue        # 데스크탑에서만 쓰는 규칙
                         if r.get("quiet_after") and any(
                                 time.perf_counter() - fired_time.get(_qn, -1e9) < float(_qs)
                                 for _qn, _qs in r["quiet_after"]):
@@ -2830,7 +2833,11 @@ class ImageMacroApp:
                         p = seen(r["when"]) if r["when"] else None
                         if r["when"] and p is None:
                             continue
-                        if any(seen(u) is not None for u in r["unless"]):
+                        _blk = next((u for u in r["unless"] if seen(u) is not None), None)
+                        if _blk is not None:
+                            if r.get("toward") and not _dbg.get(("u", r["memo"], _blk.get("image"))):
+                                _dbg[("u", r["memo"], _blk.get("image"))] = 1
+                                log(f"… (걷기 안 함: {_blk.get('image')} 보임)")
                             continue
                         if r["use_click_at"] and r["click_at"]:
                             # 직접 찍어 둔 좌표가 있으면 그게 우선
@@ -2841,6 +2848,9 @@ class ImageMacroApp:
                         elif r["target"]:
                             t2 = seen(r["target"])
                             if t2 is None:
+                                if r.get("toward") and not _dbg.get(("t", r["memo"])):
+                                    _dbg[("t", r["memo"])] = 1
+                                    log("… (걷기 안 함: 기준 그림 " + str(r["target"].get("image")) + " 못 찾음)")
                                 continue
                             cx, cy = t2[0] + r["target"]["offset_x"], t2[1] + r["target"]["offset_y"]
                             _tw = r.get("toward")
@@ -2851,6 +2861,9 @@ class ImageMacroApp:
                                 _dx, _dy = cx - _ccx, cy - _ccy
                                 _d = (_dx * _dx + _dy * _dy) ** 0.5
                                 if _d < float(_tw.get("near", 60)):
+                                    if not _dbg.get(("n", r["memo"])):
+                                        _dbg[("n", r["memo"])] = 1
+                                        log("… (걷기 안 함: 받는 캐릭터 자리가 내 캐릭터 바로 옆)")
                                     continue
                                 _st = float(_tw.get("step", 100))
                                 _av = _tw.get("avoid")          # 누르면 안 되는 곳(NPC 몸) 근처면 더 멀리 찍음

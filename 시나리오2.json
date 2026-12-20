@@ -2750,6 +2750,111 @@
      },
      {
       "scroll": 0,
+      "memo": "거래 상대가 데스크탑 받는 캐릭터 → (노트북) 거래창 X로 취소",
+      "when": {
+       "image": "노_거래대상ewfw.png",
+       "threshold": 0.85,
+       "pos": null,
+       "radius": 0,
+       "offset_x": 0,
+       "offset_y": 0
+      },
+      "target": {
+       "image": "노_거래창X.png",
+       "threshold": 0.85,
+       "pos": null,
+       "radius": 0,
+       "offset_x": 0,
+       "offset_y": 0
+      },
+      "unless": [],
+      "use_click_at": false,
+      "click_at": null,
+      "hold_key": null,
+      "hold_sec": 0.1,
+      "clicks": 1,
+      "cooldown": 3,
+      "finish": false,
+      "max_tries": 0,
+      "fallback_at": null,
+      "fallback_use_walk": false,
+      "fallback_times": 2,
+      "max_fires": 8,
+      "lap_only": true
+     },
+     {
+      "scroll": 0,
+      "memo": "거래창 떴는데 받는 창 수락 없음 → (노트북) 거래창 X로 취소",
+      "when": {
+       "image": "마_개인거래.png",
+       "threshold": 0.85,
+       "pos": null,
+       "radius": 0,
+       "offset_x": 0,
+       "offset_y": 0
+      },
+      "target": {
+       "image": "노_거래창X.png",
+       "threshold": 0.85,
+       "pos": null,
+       "radius": 0,
+       "offset_x": 0,
+       "offset_y": 0
+      },
+      "unless": [],
+      "use_click_at": false,
+      "click_at": null,
+      "hold_key": null,
+      "hold_sec": 0.1,
+      "clicks": 1,
+      "cooldown": 4,
+      "finish": false,
+      "max_tries": 0,
+      "fallback_at": null,
+      "fallback_use_walk": false,
+      "fallback_times": 2,
+      "max_fires": 6,
+      "after_rule": "ewfw 메뉴 → 거래",
+      "after_gap": 1.5,
+      "before_rule": "받는 창(B): 거래 신청 → 수락",
+      "lap_only": true
+     },
+     {
+      "scroll": 0,
+      "memo": "채팅창 열림 (ESC 때문) → (노트북) 채팅창 X 닫기",
+      "when": {
+       "image": "노_채팅귓속말.png",
+       "threshold": 0.85,
+       "pos": null,
+       "radius": 0,
+       "offset_x": 0,
+       "offset_y": 0
+      },
+      "target": {
+       "image": "노_채팅귓속말.png",
+       "threshold": 0.85,
+       "pos": null,
+       "radius": 0,
+       "offset_x": 147,
+       "offset_y": -325
+      },
+      "unless": [],
+      "use_click_at": false,
+      "click_at": null,
+      "hold_key": null,
+      "hold_sec": 0.1,
+      "clicks": 1,
+      "cooldown": 2,
+      "finish": false,
+      "max_tries": 0,
+      "fallback_at": null,
+      "fallback_use_walk": false,
+      "fallback_times": 2,
+      "max_fires": 10,
+      "lap_only": true
+     },
+     {
+      "scroll": 0,
       "memo": "거래창 떴는데 받는 창 수락 없음 (다른 사람과 거래) → 취소(ESC)",
       "when": {
        "image": "마_개인거래.png",
@@ -2775,7 +2880,8 @@
       "max_fires": 6,
       "after_rule": "ewfw 메뉴 → 거래",
       "after_gap": 1.5,
-      "before_rule": "받는 창(B): 거래 신청 → 수락"
+      "before_rule": "받는 창(B): 거래 신청 → 수락",
+      "pc_only": true
      },
      {
       "scroll": 0,
