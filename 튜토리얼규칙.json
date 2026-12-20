@@ -1,5 +1,5 @@
 {
- "version": "v116",
+ "version": "v119",
  "steps": [
   {
    "key": "출석",
@@ -1470,7 +1470,7 @@
        "memo": "대화 퀘스트인데 AUTO 켜져 있음 → AUTO 끄기",
        "when": {
         "image": "규_에오딘대화퀘.png",
-        "threshold": 0.8,
+        "threshold": 0.7,
         "pos": null,
         "radius": 0,
         "offset_x": 0,
@@ -1632,7 +1632,7 @@
        "memo": "대화 퀘스트인데 AUTO 켜져 있음 → AUTO 끄기",
        "when": {
         "image": "규_리퍼대화퀘.png",
-        "threshold": 0.8,
+        "threshold": 0.7,
         "pos": null,
         "radius": 0,
         "offset_x": 0,
@@ -4179,7 +4179,7 @@
         },
         {
          "image": "규_리퍼대화퀘.png",
-         "threshold": 0.8,
+         "threshold": 0.7,
          "pos": null,
          "radius": 0,
          "offset_x": 0,
@@ -4203,7 +4203,7 @@
         },
         {
          "image": "규_에오딘대화퀘.png",
-         "threshold": 0.8,
+         "threshold": 0.7,
          "pos": null,
          "radius": 0,
          "offset_x": 0,
@@ -4826,6 +4826,120 @@
       },
       {
        "scroll": 0,
+       "memo": "'좀 더 가까이 가야합니다' (그림리퍼 퀘) → 10시 방향으로 걷기",
+       "when": {
+        "image": "규_가까이.png",
+        "threshold": 0.8,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       },
+       "target": {
+        "image": "규_기준_타이틀.png",
+        "threshold": 0.9,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 193,
+        "offset_y": 125
+       },
+       "unless": [
+        {
+         "image": "규_대화끝내기.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "규_이동확인문구.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        }
+       ],
+       "use_click_at": false,
+       "click_at": null,
+       "hold_key": "",
+       "hold_sec": 1.0,
+       "clicks": 1,
+       "cooldown": 2.5,
+       "finish": false,
+       "max_tries": 0,
+       "fallback_at": null,
+       "fallback_use_walk": false,
+       "fallback_times": 2,
+       "max_fires": 0,
+       "after_rule": "",
+       "pause_if": [
+        {
+         "image": "마_다이아0.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "마_다이아.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0,
+         "area": [
+          564,
+          126,
+          792,
+          354
+         ]
+        },
+        {
+         "image": "마_다이아선택.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "마_인벤.png",
+         "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0,
+         "area": [
+          552,
+          344,
+          633,
+          419
+         ]
+        }
+       ],
+       "pause_max": 40,
+       "pause_need": {
+        "image": "마_다이아0.png",
+        "threshold": 0.85,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       },
+       "also": {
+        "image": "규_리퍼대화퀘.png",
+        "threshold": 0.7,
+        "pos": null,
+        "radius": 0,
+        "offset_x": 0,
+        "offset_y": 0
+       }
+      },
+      {
+       "scroll": 0,
        "memo": "'좀 더 가까이 가야합니다' → 8시 방향으로 내려가기",
        "when": {
         "image": "규_가까이.png",
@@ -4855,6 +4969,14 @@
         {
          "image": "규_이동확인문구.png",
          "threshold": 0.85,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
+        },
+        {
+         "image": "규_리퍼대화퀘.png",
+         "threshold": 0.7,
          "pos": null,
          "radius": 0,
          "offset_x": 0,
@@ -5582,7 +5704,7 @@
        "memo": "에오딘과 대화 (0/1) → 에오딘 클릭",
        "when": {
         "image": "규_에오딘대화퀘.png",
-        "threshold": 0.78,
+        "threshold": 0.7,
         "pos": null,
         "radius": 0,
         "offset_x": 0,
@@ -5689,7 +5811,7 @@
        "memo": "그림리퍼가 왼쪽 퀘스트창에 가려짐 → 왼쪽으로 4칸 걷기",
        "when": {
         "image": "규_리퍼대화퀘.png",
-        "threshold": 0.8,
+        "threshold": 0.7,
         "pos": null,
         "radius": 0,
         "offset_x": 0,
@@ -5767,7 +5889,7 @@
        "memo": "그림리퍼와 대화 (0/1) → 그림리퍼 클릭 (말 머리)",
        "when": {
         "image": "규_리퍼대화퀘.png",
-        "threshold": 0.8,
+        "threshold": 0.7,
         "pos": null,
         "radius": 0,
         "offset_x": 0,
@@ -5905,7 +6027,7 @@
        "memo": "그림리퍼 안 보이면 → 10시 방향으로 계속 걷기",
        "when": {
         "image": "규_리퍼대화퀘.png",
-        "threshold": 0.8,
+        "threshold": 0.7,
         "pos": null,
         "radius": 0,
         "offset_x": 0,
@@ -6204,7 +6326,7 @@
         },
         {
          "image": "규_에오딘대화퀘.png",
-         "threshold": 0.78,
+         "threshold": 0.7,
          "pos": null,
          "radius": 0,
          "offset_x": 0,
@@ -6212,7 +6334,7 @@
         },
         {
          "image": "규_리퍼대화퀘.png",
-         "threshold": 0.8,
+         "threshold": 0.7,
          "pos": null,
          "radius": 0,
          "offset_x": 0,
@@ -6359,7 +6481,7 @@
         },
         {
          "image": "규_리퍼대화퀘.png",
-         "threshold": 0.85,
+         "threshold": 0.7,
          "pos": null,
          "radius": 0,
          "offset_x": 0,
@@ -6383,7 +6505,7 @@
         },
         {
          "image": "규_에오딘대화퀘.png",
-         "threshold": 0.85,
+         "threshold": 0.7,
          "pos": null,
          "radius": 0,
          "offset_x": 0,
@@ -6492,7 +6614,7 @@
         },
         {
          "image": "규_리퍼대화퀘.png",
-         "threshold": 0.8,
+         "threshold": 0.7,
          "pos": null,
          "radius": 0,
          "offset_x": 0,
@@ -6516,7 +6638,7 @@
         },
         {
          "image": "규_에오딘대화퀘.png",
-         "threshold": 0.8,
+         "threshold": 0.7,
          "pos": null,
          "radius": 0,
          "offset_x": 0,
@@ -6910,6 +7032,14 @@
           633,
           419
          ]
+        },
+        {
+         "image": "규_리퍼대화퀘.png",
+         "threshold": 0.7,
+         "pos": null,
+         "radius": 0,
+         "offset_x": 0,
+         "offset_y": 0
         }
        ],
        "use_click_at": false,
@@ -6986,7 +7116,7 @@
         },
         {
          "image": "규_리퍼대화퀘.png",
-         "threshold": 0.8,
+         "threshold": 0.7,
          "pos": null,
          "radius": 0,
          "offset_x": 0,
