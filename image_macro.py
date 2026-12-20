@@ -43,11 +43,12 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "119"
+APP_VERSION = "120"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
 LAUNCHER_REF = {"01_회원가입버튼.png": (141, 437), "s2_idlabel.png": (108, 198)}
+SRV_REF_RELOAD = (442, 292)      # 접속기 '서버 온라인' 옆 ↻ (기준 위치)
 SCENARIOS = [("시나리오1 · 새 계정 만들기", "시나리오.json"), ("시나리오2 · 기존 계정 다이아 모으기", "시나리오2.json")]
 SCENE_DIR = os.path.join(BASE_DIR, "장면캡처")
 os.makedirs(IMG_DIR, exist_ok=True)
@@ -2691,6 +2692,8 @@ class ImageMacroApp:
                     stuck["stage"] = 0
                 # ---- 같은 버튼(1~2개)만 2분 넘게 계속 누름 = 게임이 안 넘어감 (게임 자체 버그 등) → 게임 끄고 다음 계정
                 #      (이 계정은 맨 뒤에서 한 번 더 → 또 그러면 오늘은 건너뜀)
+                if getattr(self, "_srv_flag", False):
+                    return "server_down"
                 force_kill = False
                 if recent_fires:
                     recent_fires[:] = [x for x in recent_fires if now - x[0] <= 150]
@@ -2709,6 +2712,9 @@ class ImageMacroApp:
                     since = now - (stuck["t"] if stuck["stage"] else last_any)
                     if stuck["stage"] == 0 and since > 60 and not force_kill:
                         self._save_stuck(frame, s.get("memo", ""), log_path)
+                        if self._server_lost_check("(1분 막힘)"):
+                            self._srv_flag = True
+                            return "server_down"
                         log("⛔ 1분 동안 아무것도 못 누름 → 막힘 기록 저장 · ESC 눌러봄")
                         self._tap(keyboard.Key.esc)
                         stuck.update(stage=1, t=now)
@@ -2734,6 +2740,9 @@ class ImageMacroApp:
                         stuck.update(stage=3, t=now)
                         continue
                     if force_kill or (stuck["stage"] == 3 and since > 20):
+                        if self._server_lost_check("(2분 막힘)"):
+                            self._srv_flag = True
+                            return "server_down"
                         if not force_kill:
                             log("⛔ 2분 넘게 막힘 → 게임 끄고 다음 계정")
                         _fr = grab_frame()
@@ -3637,14 +3646,47 @@ class ImageMacroApp:
             self.root.focus_force()
         except Exception:
             pass
+        # 5초 뒤 저절로 업데이트 (일일이 안 눌러도 됨) — [이번엔 안 함]을 누르면 이 버전은 건너뜀
+        res = {"ok": True}
+        d = tk.Toplevel(self.root)
+        d.title("매클 업데이트")
+        d.attributes("-topmost", True)
+        ttk.Label(d, text=f"새 버전이 올라왔습니다.\n\n  {subj}"[:300], wraplength=460, justify="left").pack(padx=16, pady=(14, 6))
+        cnt = tk.StringVar()
+        ttk.Label(d, textvariable=cnt, font=("맑은 고딕", 12, "bold")).pack(padx=16, pady=6)
+        bf = ttk.Frame(d)
+        bf.pack(pady=(4, 12))
+        left = [5]
+
+        def _close(ok):
+            res["ok"] = ok
+            try:
+                d.destroy()
+            except Exception:
+                pass
+        ttk.Button(bf, text="지금 업데이트", command=lambda: _close(True)).pack(side="left", padx=6)
+        ttk.Button(bf, text="이번엔 안 함", command=lambda: _close(False)).pack(side="left", padx=6)
+
+        def _tick():
+            if not d.winfo_exists():
+                return
+            if left[0] <= 0:
+                _close(True)
+                return
+            cnt.set(f"{left[0]}초 뒤 업데이트합니다" + (" (하던 것 멈춤 → 업데이트 → 다시 켜서 이어서)" if was else ""))
+            left[0] -= 1
+            d.after(1000, _tick)
+        _tick()
         try:
-            ok = messagebox.askyesno("매클 업데이트", msg, parent=self.root)
+            d.lift()
+            d.focus_force()
+            self.root.wait_window(d)
         finally:
             try:
                 self.root.attributes("-topmost", False)
             except Exception:
                 pass
-        if not ok:
+        if not res["ok"]:
             return
 
         def work():
@@ -5553,6 +5595,293 @@ class ImageMacroApp:
         self._wait(4.0)
         return closed
 
+    # ================= 서버 리부트(접속 끊김) 자동 복구 =================
+    def _srv_log(self, m):
+        try:
+            with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                f.write(time.strftime("%H:%M:%S ") + m + "\n")
+        except Exception:
+            pass
+
+    def _launcher_off_now(self):
+        """접속기 위치 (기준 위치에서 옮겨진 만큼) — 접속기 'ID' 글자로 찾음"""
+        try:
+            t = imread_gray(img_path("s2_idlabel.png")) if img_exists("s2_idlabel.png") else None
+            if t is not None:
+                x, y, _sc = find_on_screen(t, 0.8)
+                if x is not None:
+                    rx, ry = LAUNCHER_REF["s2_idlabel.png"]
+                    self._launch_off = (int(x - rx), int(y - ry))
+                    return self._launch_off
+        except Exception:
+            pass
+        return getattr(self, "_launch_off", None)
+
+    def _server_online(self, refresh=True):
+        """접속기의 '● 서버 온라인' 확인 (↻ 눌러 새로고침 후) → True 온라인 / False 아님 / None 접속기 못 찾음"""
+        off = self._launcher_off_now()
+        if refresh and off:
+            self._click(SRV_REF_RELOAD[0] + off[0], SRV_REF_RELOAD[1] + off[1], 1)
+            time.sleep(2.5)
+        t = imread_gray(img_path("접속기_서버온라인.png")) if img_exists("접속기_서버온라인.png") else None
+        if t is None:
+            return None
+        try:
+            with mss.mss() as sc:
+                mon = sc.monitors[0]
+                shot = np.array(sc.grab(mon))
+            g = cv2.cvtColor(shot, cv2.COLOR_BGRA2GRAY)
+            r = cv2.matchTemplate(g, t, cv2.TM_CCOEFF_NORMED)
+            _, v, _, l = cv2.minMaxLoc(r)
+            if v < 0.85:
+                return False if off else None
+            cx, cy = l[0] + t.shape[1] // 2, l[1] + t.shape[0] // 2
+            dot = shot[max(0, cy - 3):cy + 4, max(0, cx - 51):cx - 43, :3].reshape(-1, 3).mean(0)   # BGR
+            return bool(dot[1] - dot[2] > 50)            # 초록 점
+        except Exception:
+            return None
+
+    def _disconnect_seen(self):
+        """'서버와 접속이 끊겼습니다' 문구 (images 폴더의 서버끊김*.png) 가 화면에 보이는지"""
+        names = getattr(self, "_dc_names", None)
+        if names is None:
+            names = []
+            for d in (IMG_DIR, IMG_DIR_LAP):
+                try:
+                    names += [f for f in os.listdir(d) if f.startswith("서버끊김") and f.endswith(".png")]
+                except Exception:
+                    pass
+            self._dc_names = names = sorted(set(names))
+        for n in names:
+            t = imread_gray(img_path(n))
+            if t is None:
+                continue
+            for k in ((1.0, 1.25) if LAPTOP else (1.0,)):
+                tt = t if k == 1.0 else cv2.resize(t, None, fx=k, fy=k)
+                if find_on_screen(tt, 0.8)[0] is not None:
+                    return True
+        return False
+
+    def _server_lost_check(self, why=""):
+        """막혔을 때·로그인 실패 때: 접속 끊김 문구가 보이거나 접속기에서 서버가 온라인이 아니면 True"""
+        if self._disconnect_seen():
+            self._srv_log(f"🔌 '서버와 접속이 끊겼습니다' 문구 보임 {why}")
+            return True
+        st = self._server_online(True)
+        if st is False:
+            self._srv_log(f"🔌 접속기에서 서버가 온라인이 아님 {why}")
+            return True
+        return False
+
+    def _srv_watch(self):
+        """돌리는 중 20초마다 '접속 끊김' 문구 확인 (문구 그림이 있을 때만)"""
+        try:
+            if self.running and not getattr(self, "_srv_flag", False) and not getattr(self, "_recovering", False):
+                if self._disconnect_seen():
+                    self._srv_flag = True
+                    self._srv_log("🔌 '서버와 접속이 끊겼습니다' 문구 보임 → 하던 것 멈추고 복구 시작")
+        except Exception:
+            pass
+        _t = threading.Timer(20, self._srv_watch)
+        _t.daemon = True
+        _t.start()
+
+    def _close_all_lineage(self):
+        """리니지M 창 전부 끄기 (서버 끊김 뒤)"""
+        if sys.platform != "win32":
+            return
+        import ctypes
+        import ctypes.wintypes as wt
+        u = ctypes.windll.user32
+        q = imread_gray(img_path("마_게임종료문구.png")) if img_exists("마_게임종료문구.png") else None
+        hs = list(self._list_lineage_hwnds())
+        for h in hs:
+            try:
+                if not u.IsWindow(h):
+                    continue
+                u.ShowWindow(h, 9)
+                u.SetForegroundWindow(h)
+                time.sleep(0.4)
+                self._tap(keyboard.Key.esc)
+                time.sleep(0.4)
+                u.PostMessageW(h, 0x0010, 0, 0)          # WM_CLOSE
+                end = time.perf_counter() + 8
+                while time.perf_counter() < end and u.IsWindow(h):
+                    if q is not None:
+                        qx, qy, _q = find_on_screen(q, 0.85)
+                        if qx is not None:
+                            self._click(qx + 88, qy + 80, 1)
+                            time.sleep(1.0)
+                    time.sleep(0.4)
+            except Exception:
+                pass
+        time.sleep(2)
+        for h in self._list_lineage_hwnds():          # 그래도 남은 창 → 프로그램 강제 종료
+            try:
+                pid = wt.DWORD()
+                u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+                hp = ctypes.windll.kernel32.OpenProcess(0x0001, False, pid.value)
+                if hp:
+                    ctypes.windll.kernel32.TerminateProcess(hp, 0)
+                    ctypes.windll.kernel32.CloseHandle(hp)
+            except Exception:
+                pass
+        time.sleep(3)
+        self._srv_log(f"🧹 리니지M 창 {len(hs)}개 끔 (남은 창 {len(self._list_lineage_hwnds())}개)")
+
+    def _recv_account(self):
+        """받는계정.txt (이 PC의 거래 받는 캐릭터 계정: '아이디 비번' 한 줄) — 깃에 안 올라가는 이 PC만의 파일"""
+        try:
+            with open(os.path.join(BASE_DIR, "받는계정.txt"), encoding="utf-8-sig") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line or line.startswith("#"):
+                        continue
+                    parts = [x for x in re.split(r"[\s,/]+", line) if x]
+                    if len(parts) >= 2:
+                        return {"id": parts[0], "pw": parts[1], "name": ""}
+        except Exception:
+            pass
+        return None
+
+    def _recv_login(self, acc, cfg, pos):
+        """받는 캐릭터 접속: 접속기 로그인 → 화면 터치(800x450) → 입장 → 애니메이션 넘기기 → 원래 자리로 창 옮기기"""
+        with open(os.path.join(BASE_DIR, "시나리오2.json"), encoding="utf-8") as f:
+            raw = json.load(f)["steps"]
+        steps = []
+        for st in raw:
+            t = st.get("type")
+            if t in ("smart", "hud_lv_check", "place_client") or st.get("image") == "s2_noclass.png":
+                continue
+            st = dict(st)
+            st.pop("only_if", None)
+            if t == "click_pos" and "애니메이션" not in st.get("memo", ""):
+                st["launcher_rel"] = True
+            if t == "click_pos" and "애니메이션" in st.get("memo", ""):
+                st.update(until_hud=True, timeout=35, rel=st.get("rel") or [0.44, 0.6])
+            steps.append(st)
+        last = [x for x in steps if x.get("launcher_rel")]
+        if last:
+            last[-1]["snap_before"] = True
+        steps = [x for x in steps if not (x.get("type") == "sleep" and "애니메이션" in x.get("memo", ""))]
+        run = lap_transform_steps(steps) if LAPTOP and lap_info() else steps
+        templates = {}
+        for st in run:
+            for _, fn, _ in step_images(st):
+                if fn and fn not in templates and img_exists(fn):
+                    templates[fn] = imread_gray(img_path(fn))
+        self._client_hwnd = None
+        self._new_client_hwnd = None
+        self._pre_hwnds = None
+        self._launcher_off_now()
+        for st in run:
+            if self.stop_flag.is_set():
+                return False
+            sd = dict(st)
+            r = self._run_step(sd, templates, cfg, acc)
+            if r == "retry" and sd.get("_err_hit") == "s2_이미실행.png":
+                self._srv_log("받는 캐릭터 계정이 이미 실행 중 → 접속은 건너뜀")
+                return True
+            if r is not True:
+                self._srv_log(f"받는 캐릭터 접속 실패 ({st.get('memo') or st.get('image')}): {r}"[:200])
+                return False
+            time.sleep(cfg.get("step_gap", 0.5))
+        h = getattr(self, "_client_hwnd", None) or getattr(self, "_new_client_hwnd", None)
+        if pos and h and sys.platform == "win32":
+            try:
+                import ctypes
+                ctypes.windll.user32.SetWindowPos(h, 0, int(pos[0]), int(pos[1]), 0, 0, 0x0001 | 0x0004)
+                self._srv_log(f"받는 캐릭터 창 → 원래 자리 ({pos[0]},{pos[1]})")
+            except Exception:
+                pass
+        # 이 창은 '이번 계정 창'이 아님 → 다음 계정이 끌 수 없게 기억 지움
+        self._client_hwnd = None
+        self._new_client_hwnd = None
+        self._pre_hwnds = None
+        try:
+            os.remove(os.path.join(BASE_DIR, "새창.txt"))
+        except Exception:
+            pass
+        return True
+
+    def _recover_server(self):
+        """서버 끊김 → 창 다 끄기 → 서버 온라인 될 때까지 기다리기 → 받는 캐릭터 켜기 → 시나리오2부터 다시"""
+        self._recovering = True
+        self.running = True
+        ok_restart = False
+        try:
+            self.stop_flag.clear()
+            self.ui(lambda: self.set_status("🔌 서버 끊김 → 복구 중 (F8 정지)", "#ffeaa7"))
+            pos = None
+            rects = self._b_window_rects()
+            if rects:
+                # 받는 캐릭터 창 자리 기억 (여러 개면 가장 큰 창)
+                rr = max(rects, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
+                pos = (rr[0], rr[1])
+                try:
+                    with open(os.path.join(BASE_DIR, "받는창위치.txt"), "w", encoding="utf-8") as f:
+                        f.write(f"{pos[0]},{pos[1]}")
+                except Exception:
+                    pass
+            else:
+                try:
+                    pos = tuple(int(v) for v in open(os.path.join(BASE_DIR, "받는창위치.txt"),
+                                                     encoding="utf-8").read().strip().split(","))[:2]
+                except Exception:
+                    pos = None
+            self._close_all_lineage()
+            self._srv_log("⏳ 서버 온라인 될 때까지 30초마다 접속기 ↻ 눌러 확인")
+            t0 = time.time()
+            last_note = t0
+            while not self.stop_flag.is_set():
+                st = self._server_online(True)
+                if st:
+                    break
+                if time.time() - last_note >= 300:
+                    last_note = time.time()
+                    self._srv_log(f"⏳ 아직 서버 온라인 아님 ({int((time.time() - t0) // 60)}분째)"
+                                  + (" · 접속기를 못 찾음" if st is None else ""))
+                left = int(time.time() - t0)
+                self.ui(lambda l=left: self.set_status(f"🔌 서버 기다리는 중 ({l // 60}분 {l % 60}초, F8 정지)", "#ffeaa7"))
+                if not self._wait(30):
+                    break
+            if self.stop_flag.is_set():
+                return
+            self._srv_log(f"✅ 서버 온라인 ({int((time.time() - t0) // 60)}분 기다림) → 1분 뒤 받는 캐릭터 켜기")
+            if not self._wait(60):
+                return
+            acc = self._recv_account()
+            cfg = getattr(self, "_last_cfg", None) or {"game_keys": False, "step_gap": 0.5, "name_len": 8}
+            if not acc:
+                self._srv_log("⚠ 받는계정.txt 가 없음 → 받는 캐릭터는 직접 켜 주세요 (2분 뒤 시나리오 시작)")
+                if not self._wait(120):
+                    return
+            else:
+                done = False
+                for _try in range(3):
+                    if self._recv_login(acc, cfg, pos):
+                        done = True
+                        break
+                    self._close_new_client()
+                    if not self._wait(20):
+                        return
+                self._srv_log("✅ 받는 캐릭터 켬" if done else "⚠ 받는 캐릭터를 3번 켜 봤지만 실패 → 그래도 시나리오 시작")
+                if not self._wait(5):
+                    return
+            ok_restart = True
+        except Exception as e:
+            self._srv_log(f"⚠ 서버 복구 중 오류: {e}"[:200])
+            ok_restart = not self.stop_flag.is_set()
+        finally:
+            self._recovering = False
+            self._srv_flag = False
+            self.running = False
+            if ok_restart and not self.stop_flag.is_set():
+                self._srv_log("▶ 서버 복구 끝 → 시나리오2부터 다시 시작")
+                self.ui(lambda: self._run_chain("s2"))
+            else:
+                self.ui(lambda: self.set_status("정지됨", "#dfe6e9"))
+
     def _owner(self):
         return "노트북" if getattr(self, "_pc_mode", "데스크탑용") == "노트북용" else "PC"
 
@@ -5710,6 +6039,9 @@ class ImageMacroApp:
         EXTRA_SCALES = [1.25] if (getattr(self, "_pc_mode", "데스크탑용") == "노트북용" and not lap_info()) else []
         fail_streak = 0
         steps_have_smart = any(st.get("type") == "smart" for st in steps)
+        self._last_cfg = cfg
+        self._srv_flag = False
+        self._srv_recover = False
         try:
             while not self.stop_flag.is_set():
                 loop += 1
@@ -5822,6 +6154,19 @@ class ImageMacroApp:
                     if s["type"] in ("type_id", "type_pw", "type_name"):
                         used = True
                     r = self._run_step(s, templates, cfg, acc)
+                    if r is not True and r != "server_down" and getattr(self, "_srv_flag", False):
+                        r = "server_down"
+                    if r == "retry" and s.get("on_error") == "next_account" and s.get("_err_hit") != "s2_이미실행.png" \
+                            and not s.get("_timeout") and self._server_lost_check("(로그인 실패)"):
+                        r = "server_down"          # 서버 점검 중이라 로그인 안 됨 → 비번 틀림으로 적지 않음
+                    elif r not in (True, "retry", "server_down") and i < 20 and self._server_lost_check(f"({i + 1}단계 실패)"):
+                        r = "server_down"
+                    if r == "server_down":
+                        result = "서버 끊김 → 복구 뒤 다시"
+                        self._srv_recover = True
+                        if cfg.get("acc_source") == "csv" and acc_queue is not None:
+                            acc_queue.insert(0, acc)
+                        break
                     if r == "retry" and s.get("on_error") == "next_account":
                         if s.pop("_timeout", False):
                             result = f"인식 실패 ({i + 1}단계 화면 못 찾음) → 다음 계정"
@@ -5944,7 +6289,7 @@ class ImageMacroApp:
                             f.write(time.strftime("%H:%M:%S ") + f"🆕 시나리오1 {acc['id']} 결과: {result}"[:220] + "\n")
                     except Exception:
                         pass
-                if self.stop_flag.is_set():
+                if self.stop_flag.is_set() or getattr(self, "_srv_recover", False):
                     break
                 if not cfg["repeat"] or loop < cfg["repeat"]:
                     if not self._wait(cfg["loop_gap"]):
@@ -5964,8 +6309,14 @@ class ImageMacroApp:
             nxt_chain = getattr(self, "_chain_next", None)
             self._chain_next = None
 
+            srv = getattr(self, "_srv_recover", False) and not stopped and not error
+            self._srv_recover = False
+
             def done():
                 self.refresh_list(keep_sel=False)
+                if srv:
+                    threading.Thread(target=self._recover_server, daemon=True).start()
+                    return
                 if nxt_chain and not stopped and not error:
                     self._run_chain(nxt_chain)
                     return
@@ -6323,6 +6674,7 @@ def main():
     if "--autostart" in sys.argv:
         root.after(4000, app.start)                 # 업데이트 후 다시 켬 → 하던 것 이어서 실행
     root.after(8000, app._upd_check)                # 새 버전 확인 (1분마다)
+    root.after(15000, app._srv_watch)               # 서버 끊김 문구 확인 (20초마다)
     root.deiconify()
     root.lift()
     _trace("④ 창 표시 · 대기 시작")
