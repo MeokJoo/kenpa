@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "117"
+APP_VERSION = "118"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -5584,6 +5584,15 @@ class ImageMacroApp:
         skipped_bad = 0
         other = 0
         me = self._owner()
+        # 계정나눔.txt 에 '같이' → 노트북이 PC 담당 계정도 함 (PC는 앞번호부터, 노트북은 PC 계정을 뒷번호부터)
+        share = False
+        if me == "노트북":
+            try:
+                with open(os.path.join(BASE_DIR, "계정나눔.txt"), encoding="utf-8-sig") as f:
+                    share = any(l.strip().startswith("같이") for l in f if not l.strip().startswith("#"))
+            except Exception:
+                share = False
+        other_out = []
         if os.path.exists(ACCOUNTS_CSV):
             with open(ACCOUNTS_CSV, encoding="utf-8-sig") as f:
                 vi = ni = di = None
@@ -5593,8 +5602,8 @@ class ImageMacroApp:
                         ni = row.index("순번") if "순번" in row else None
                         di = row.index("담당") if "담당" in row else None
                         continue
-                    if di is not None and len(row) > di and row[di].strip() and row[di].strip() != me \
-                            and row[1] not in seen:
+                    is_other = di is not None and len(row) > di and row[di].strip() and row[di].strip() != me
+                    if is_other and not share and row[1] not in seen:
                         seen.add(row[1])
                         other += 1                 # 다른 PC 담당 계정
                         continue
@@ -5613,18 +5622,24 @@ class ImageMacroApp:
                         continue
                     if row[1] not in done_today and not acc_done_today(row[1]):
                         _no = _int_or(row[ni], 0) if ni is not None and len(row) > ni else 0
-                        out.append({"id": row[1], "pw": row[2], "name": row[3] if len(row) > 3 else "",
-                                    "no": _no, "_ord": len(out)})
+                        (other_out if is_other else out).append(
+                            {"id": row[1], "pw": row[2], "name": row[3] if len(row) > 3 else "",
+                             "no": _no, "_ord": len(out) + len(other_out), "_other": bool(is_other)})
         # 순번대로 (순번 없는 건 맨 뒤) → '시작 순번'부터, 앞번호 중 안 한 건 맨 뒤로
         out.sort(key=lambda a: (a["no"] <= 0, a["no"], a["_ord"]))
         st = getattr(self, "_start_no", 0) or 0
         if st > 0:
             out = [a for a in out if a["no"] >= st or a["no"] <= 0] + [a for a in out if 0 < a["no"] < st]
             out.sort(key=lambda a: (0 if a["no"] >= st else (2 if a["no"] <= 0 else 1)))   # 안정 정렬: 순서 유지
+        if other_out:
+            # PC 담당 계정: 내 계정 다 한 뒤, 뒷번호부터 (PC는 앞번호부터 하니까 서로 안 겹치게)
+            other_out.sort(key=lambda a: (a["no"] <= 0, -a["no"]))
+            out = out + other_out
         try:
             with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
                 f.write(time.strftime("%H:%M:%S ") + f"시나리오2 할 계정 {len(out)}개 ({me} 담당"
                         + (f", 다른 PC 담당 {other}개 뺌" if other else "")
+                        + (f", 그중 PC 담당 {len(other_out)}개 같이 함 (뒷번호부터)" if share else "")
                         + (f", {out[0]['no']}번부터" if out and out[0].get("no") else "") + ")\n")
         except Exception:
             pass
@@ -5760,7 +5775,14 @@ class ImageMacroApp:
                     self._client_hwnd = None
                     self._create = False
                     acc.setdefault("name", "")
-                    if acc.get("no"):
+                    try:
+                        with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                            f.write(time.strftime("%H:%M:%S ") + f"👤 {acc.get('no') or ''}번 {acc['id']} 시작"
+                                    + (" (PC 담당 계정)" if acc.get("_other") else "")
+                                    + f" · 남은 계정 {len(acc_queue)}개\n")
+                    except Exception:
+                        pass
+                    if acc.get("no") and not acc.get("_other"):
                         # 이 계정 시작 = 마지막 순번 (끊고 다시 켜면 다음 번호부터)
                         last_no_save(acc["no"], acc["id"])
                         self.ui(lambda a=acc: (self.last_no_var.set(f"마지막: {a['no']}번 {a['id']}"),
