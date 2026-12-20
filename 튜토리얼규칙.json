@@ -11748,15 +11748,15 @@
       },
       {
        "scroll": 0,
-       "memo": "Pplhmlze 안 보임 → 게라드 기준으로 Pp 쪽으로 한 칸 걷기 (노트북)",
+       "memo": "Pplhmlze 안 보임 → 내 캐릭터 둘레를 한 칸씩 빙글빙글 (노트북)",
        "when": null,
        "target": {
-        "image": "s2_게라드이름.png",
-        "threshold": 0.85,
+        "image": "규_기준_타이틀.png",
+        "threshold": 0.9,
         "pos": null,
         "radius": 0,
-        "offset_x": -127,
-        "offset_y": 48
+        "offset_x": 342,
+        "offset_y": 222
        },
        "unless": [
         {
@@ -11837,30 +11837,21 @@
        "hold_key": "",
        "hold_sec": 1.0,
        "clicks": 1,
-       "cooldown": 4,
+       "cooldown": 3,
        "finish": false,
        "max_tries": 0,
        "fallback_at": null,
        "fallback_use_walk": false,
        "fallback_times": 2,
-       "max_fires": 4,
+       "max_fires": 16,
        "after_rule": null,
        "before_rule": "받는 창(B): 거래 신청 → 수락",
        "lap_only": true,
        "after_gap": 8,
        "idle_after": 4,
-       "toward": {
-        "center": [
-         342,
-         222
-        ],
-        "step": 100,
-        "near": 70,
-        "avoid": [
-         0,
-         45,
-         50
-        ]
+       "circle": {
+        "r": 35,
+        "n": 8
        }
       },
       {
