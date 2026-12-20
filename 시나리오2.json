@@ -1123,13 +1123,13 @@
       "fallback_at": null,
       "fallback_use_walk": false,
       "fallback_times": 2,
-      "max_fires": 16,
+      "max_fires": 8,
       "after_rule": "우편함 끝 → 닫기",
       "before_rule": "받는 창(B): 거래 신청 → 수락",
       "lap_only": true,
       "after_gap": 8,
       "circle": {
-       "r": 35,
+       "r": 15,
        "n": 8
       }
      },
