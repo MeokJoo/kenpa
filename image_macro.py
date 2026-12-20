@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "108"
+APP_VERSION = "109"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -3436,9 +3436,20 @@ class ImageMacroApp:
         def work():
             try:
                 if not os.path.isdir(os.path.join(BASE_DIR, ".git")):
+                    self._upd_note("업데이트 확인 안 됨: 이 폴더에 깃 연결이 없음 → 이 폴더에서 업데이트.bat 한 번 눌러 주세요")
                     return
-                if self._git("fetch", "-q", "origin", "main")[0] != 0:
+                try:
+                    rc = self._git("fetch", "-q", "origin", "main")[0]
+                except FileNotFoundError:
+                    self._upd_note("업데이트 확인 안 됨: git 프로그램을 못 찾음 (Git 설치 필요)")
                     return
+                except Exception as e:
+                    self._upd_note(f"업데이트 확인 안 됨: {e}")
+                    return
+                if rc != 0:
+                    self._upd_note("업데이트 확인 안 됨: 깃허브 연결 실패 (인터넷·로그인 확인)")
+                    return
+                self._upd_note("")
                 head = self._git("rev-parse", "HEAD")[1]
                 remote = self._git("rev-parse", "origin/main")[1]
                 if not remote or head == remote or getattr(self, "_upd_asked", None) == remote:
@@ -3454,6 +3465,19 @@ class ImageMacroApp:
         threading.Thread(target=work, daemon=True).start()
         try:
             self.root.after(60 * 1000, self._upd_check)
+        except Exception:
+            pass
+
+    def _upd_note(self, msg):
+        """업데이트 확인이 안 되는 이유 → 실행기록에 한 번만 적기 (같은 이유 반복 안 함)"""
+        if msg == getattr(self, "_upd_last_note", ""):
+            return
+        self._upd_last_note = msg
+        if not msg:
+            return
+        try:
+            with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                f.write(time.strftime("%H:%M:%S ") + "⚠ " + msg + f"  (폴더: {BASE_DIR})\n")
         except Exception:
             pass
 
