@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "111"
+APP_VERSION = "114"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -348,7 +348,7 @@ DEFAULT_SCENARIO = [
     img("확인 버튼", "12_확인버튼.png"),
     img("캐릭터 이름 칸", "13_캐릭터이름칸.png"),
     CLEAR,
-    {"type": "type_name", "memo": "랜덤 캐릭터명 (영문)"},
+    {"type": "type_name", "memo": "랜덤 캐릭터명 (한글)"},
     img("캐릭터명 확인 버튼", "13b_캐릭터명_확인.png"),
     {"type": "check_error", "memo": "이름 생성 실패면 새 이름으로 다시",
      "image": "13c_에러메시지.png", "ok_image": "14e_입장하기_720.png",
@@ -793,9 +793,51 @@ def gen_pw(length):
     return "".join(chars)
 
 
-def gen_name(length):
+def gen_name_en(length):
     s = "".join(random.choice(string.ascii_lowercase) for _ in range(length))
     return s.capitalize()
+
+
+# 캐릭터명: 있을 법한 한국어 단어 (롤 챔피언·만화 캐릭터 한글 이름·상호·물건·자연 등)
+KR_WORDS = """
+아리 티모 야스오 가렌 럭스 징크스 베인 아칼리 리븐 제드 카타리나 이즈리얼 애쉬 케이틀린 다리우스
+갈리오 그레이브즈 나미 소나 쓰레쉬 블리츠 말파이트 람머스 아무무 애니 진 세나 루시안 요네 사일러스
+세트 비에고 그웬 아펠리오스 카이사 자야 라칸 바드 탈리야 오른 녹턴 워윅 우디르 피오라 카밀
+나루토 사스케 카카시 이타치 루피 조로 상디 우솝 쵸파 나미 로빈 고쿠 베지터 오공 크리링 피콜로
+코난 짱구 도라에몽 진구 퉁퉁이 이누야샤 탄지로 젠이츠 이노스케 렌고쿠 카구라 긴토키 강백호 서태웅
+채치수 정대만 송태섭 둘리 고길동 또치 희동이 하니 홍길동 일지매 임꺽정 전우치 손오공 저팔계 사오정
+백두산 한라산 지리산 설악산 금강산 독도 제주 부산 강릉 여수 경주 전주 춘천 목포 통영 안동
+컴퓨터 기계 카드 페브리즈 삼다수 새우깡 초코파이 빼빼로 꼬깔콘 박카스 비타민 바나나우유 맛동산 홈런볼
+붕어빵 호떡 떡볶이 순대 김밥 라면 짜장면 짬뽕 탕수육 치킨 피자 햄버거 냉면 비빔밥 불고기 갈비
+호랑이 다람쥐 고양이 강아지 너구리 여우 늑대 곰돌이 토끼 거북이 펭귄 독수리 까치 참새 고래 상어
+번개 천둥 바람 구름 하늘 바다 은하수 별빛 달빛 햇살 무지개 소나기 눈꽃 단풍 벚꽃 해바라기
+냉장고 세탁기 선풍기 자전거 오토바이 기차 버스 택시 비행기 우산 연필 지우개 공책 가방 시계 안경
+장군 대장 선장 기사 마법사 도사 무사 검객 궁수 사냥꾼 대장장이 농부 어부 요리사 의사 박사
+감자 고구마 옥수수 당근 수박 참외 딸기 포도 사과 귤 복숭아 자두 앵두 호박 오이 마늘
+""".split()
+
+
+def gen_name(length=6):
+    """한국어 캐릭터명 (2~6글자): 단어 하나 또는 두 단어 붙이기"""
+    for _ in range(30):
+        a = random.choice(KR_WORDS)
+        if random.random() < 0.6:
+            b = random.choice(KR_WORDS)
+            if b != a and 2 <= len(a) + len(b) <= 6:
+                return a + b
+        if 2 <= len(a) <= 6 and random.random() < 0.3:
+            return a
+    return random.choice([w for w in KR_WORDS if 2 <= len(w) <= 6])
+
+
+def gen_id_kr():
+    """아이디: ajrwn + 숫자 3자리 + 영어 1자리 (겹치지 않게)"""
+    used = _used_ids()
+    for _ in range(200):
+        cand = "ajrwn" + "".join(random.choice(string.digits) for _ in range(3)) + random.choice(string.ascii_lowercase)
+        if cand not in used:
+            return cand
+    return cand
 
 
 # ---------- 이미지 (한글 경로 지원) ----------
@@ -2433,6 +2475,7 @@ class ImageMacroApp:
         confirm_sec = float(s.get("confirm_sec", 0))
         fired_time = {}
         stuck = {"stage": 0, "t": 0.0}
+        recent_fires = []          # (시각, 규칙 이름) — 같은 버튼만 계속 누르는지 보기
         fired_names = set()
         also_block = {}
         tries = {}
@@ -2635,20 +2678,31 @@ class ImageMacroApp:
                 if stuck["stage"] and last_any > stuck["t"]:
                     log("✅ 막힘 풀림 → 평소대로 진행")
                     stuck["stage"] = 0
-                if not s.get("no_stuck_guard"):
+                # ---- 같은 버튼(1~2개)만 2분 넘게 계속 누름 = 게임이 안 넘어감 (게임 자체 버그 등) → 게임 끄고 다음 계정
+                #      (이 계정은 맨 뒤에서 한 번 더 → 또 그러면 오늘은 건너뜀)
+                force_kill = False
+                if recent_fires:
+                    recent_fires[:] = [x for x in recent_fires if now - x[0] <= 150]
+                    if len(recent_fires) >= 30 and recent_fires and now - recent_fires[0][0] >= 120 \
+                            and len({m for _, m in recent_fires}) <= 2:
+                        names = " / ".join(sorted({m for _, m in recent_fires}))
+                        log(f"⛔ 같은 버튼만 2분 넘게 반복 ({names}) → 게임 끄고 다음 계정")
+                        recent_fires.clear()
+                        force_kill = True
+                if not s.get("no_stuck_guard") or force_kill:
                     gl, gt, so = frame[1], frame[2], frame[3].get("scene_org")
                     def scr(sx, sy):
                         if so is None:
                             return None
                         return int(gl + so[0] + sx), int(gt + so[1] + sy)
                     since = now - (stuck["t"] if stuck["stage"] else last_any)
-                    if stuck["stage"] == 0 and since > 60:
+                    if stuck["stage"] == 0 and since > 60 and not force_kill:
                         self._save_stuck(frame, s.get("memo", ""), log_path)
                         log("⛔ 1분 동안 아무것도 못 누름 → 막힘 기록 저장 · ESC 눌러봄")
                         self._tap(keyboard.Key.esc)
                         stuck.update(stage=1, t=now)
                         continue
-                    if stuck["stage"] == 1 and since > 10:
+                    if stuck["stage"] == 1 and since > 10 and not force_kill:
                         mt = imread_gray(img_path("규_메인.png")) if img_exists("규_메인.png") else None
                         hit = None
                         if mt is not None and mt.shape[0] <= frame[0].shape[0] and mt.shape[1] <= frame[0].shape[1]:
@@ -2661,15 +2715,16 @@ class ImageMacroApp:
                             self._click(*hit, 1)
                         stuck.update(stage=2, t=now)
                         continue
-                    if stuck["stage"] == 2 and since > 10:
+                    if stuck["stage"] == 2 and since > 10 and not force_kill:
                         c = scr(408, 257)          # 게임 화면 가운데 (800x450 창 기준)
                         if c:
                             log("⛔ 막힘 → 게임 화면 가운데 클릭")
                             self._click(*c, 1)
                         stuck.update(stage=3, t=now)
                         continue
-                    if stuck["stage"] == 3 and since > 20:
-                        log("⛔ 2분 넘게 막힘 → 게임 끄고 다음 계정")
+                    if force_kill or (stuck["stage"] == 3 and since > 20):
+                        if not force_kill:
+                            log("⛔ 2분 넘게 막힘 → 게임 끄고 다음 계정")
                         _fr = grab_frame()
                         if _fr is True:
                             return True
@@ -2900,6 +2955,7 @@ class ImageMacroApp:
                                 _acc["_attended"] = True
                                 acc_update(_acc.get("id", ""), attend=True)     # accounts.csv 오늘 칸 → Y
                         fired_time[r["memo"]] = time.perf_counter()
+                        recent_fires.append((fired_time[r["memo"]], r["memo"]))
                         self._auto_shot(frame[3].get("raw"), r["memo"])     # 누르기 직전 화면 자동 저장
                         status(f"▶ {label}: {r['memo']}  ({min(ptr + 1, len(items))}/{len(items)})  (F8 정지)")
                         _memo_show = r['memo']
@@ -3469,8 +3525,13 @@ class ImageMacroApp:
         kw = {}
         if sys.platform == "win32":
             kw["creationflags"] = 0x08000000          # 검은 창 안 띄움
-        r = subprocess.run(["git", "-C", BASE_DIR] + list(args), capture_output=True, text=True,
-                           encoding="utf-8", errors="ignore", timeout=timeout, **kw)
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+        # 매크로를 관리자 권한으로 켜면 git이 '다른 사용자 폴더'라며 거부함 → safe.directory 로 허용
+        r = subprocess.run(["git", "-c", "safe.directory=*", "-C", BASE_DIR] + list(args),
+                           capture_output=True, text=True, encoding="utf-8", errors="ignore",
+                           timeout=timeout, env=env, **kw)
+        self._git_err = (r.stderr or "").strip().splitlines()[-1:] or [""]
+        self._git_err = self._git_err[0][:160]
         return r.returncode, (r.stdout or "").strip()
 
     def _upd_check(self):
@@ -3489,7 +3550,7 @@ class ImageMacroApp:
                     self._upd_note(f"업데이트 확인 안 됨: {e}")
                     return
                 if rc != 0:
-                    self._upd_note("업데이트 확인 안 됨: 깃허브 연결 실패 (인터넷·로그인 확인)")
+                    self._upd_note("업데이트 확인 안 됨: 깃허브 연결 실패 → " + (getattr(self, "_git_err", "") or "이유 모름"))
                     return
                 self._upd_note("")
                 head = self._git("rev-parse", "HEAD")[1]
@@ -4170,7 +4231,37 @@ class ImageMacroApp:
         except Exception:
             return None
 
+    def _paste_text(self, text):
+        """한글 등 키보드로 바로 못 치는 글자 → 클립보드에 넣고 Ctrl+V"""
+        u = ctypes.windll.user32
+        k = ctypes.windll.kernel32
+        k.GlobalAlloc.restype = ctypes.c_void_p
+        k.GlobalLock.restype = ctypes.c_void_p
+        k.GlobalLock.argtypes = [ctypes.c_void_p]
+        k.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        u.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+        data = (text + "\0").encode("utf-16-le")
+        for _ in range(10):
+            if u.OpenClipboard(None):
+                break
+            time.sleep(0.05)
+        try:
+            u.EmptyClipboard()
+            h = k.GlobalAlloc(0x0002, len(data))
+            p = k.GlobalLock(h)
+            ctypes.memmove(p, data, len(data))
+            k.GlobalUnlock(h)
+            u.SetClipboardData(13, h)          # CF_UNICODETEXT
+        finally:
+            u.CloseClipboard()
+        time.sleep(0.1)
+        self._tap(keyboard.Key.ctrl, keyboard.KeyCode.from_vk(0x56))   # Ctrl+V
+        time.sleep(0.2)
+
     def _type(self, text, game_keys):
+        if sys.platform == "win32" and any(ord(c) > 127 for c in text):
+            self._paste_text(text)               # 한글 캐릭터명
+            return
         if not game_keys or sys.platform != "win32":
             self.kb.type(text)
             return
@@ -5625,8 +5716,8 @@ class ImageMacroApp:
                     acc = resume_acc
                 else:
                     self._client_hwnd = None          # 새 계정 → 새 게임 창을 다시 찾음
-                    acc = {"id": gen_id(cfg["prefix"], cfg["id_len"]), "pw": gen_pw(cfg["pw_len"]),
-                           "name": gen_name(cfg["name_len"])}
+                    _nid = gen_id_kr()                  # 아이디 = ajrwn + 숫자3 + 영어1, 비번 = 아이디와 같게
+                    acc = {"id": _nid, "pw": _nid, "name": gen_name()}
                 self.last_acc = acc
                 self._name_len_cfg = cfg.get("name_len", 8)
                 used = bool(first and resume_acc)
@@ -5667,7 +5758,8 @@ class ImageMacroApp:
                         if retries[i] > s.get("max_retries", 10):
                             r = f"캐릭터 생성을 {s.get('max_retries', 10)}번 다시 했지만 실패"
                         else:
-                            acc["name"] = gen_name(cfg["name_len"])   # 새 이름으로
+                            # 새 이름으로 (한글 이름이 3번 안 되면 → 영어 이름으로 바꿈: 붙여넣기가 안 먹는 경우 대비)
+                            acc["name"] = gen_name() if retries[i] <= 3 else gen_name_en(cfg["name_len"])
                             self.ui(lambda a=dict(acc), n=retries[i]: self.current_acc.set(
                                 f"현재 계정 → 아이디: {a['id']}  비번: {a['pw']}  캐릭터: {a['name']}  (재시도 {n})"))
                             target = next((j for j, st in enumerate(steps) if st["type"] in IMAGE_STEPS
@@ -5850,7 +5942,7 @@ class ImageMacroApp:
                         {"type": "click", "memo": "(캐릭터 없음) 캐릭터 이름 칸", "image": "13_캐릭터이름칸.png", "timeout": 20,
                          "threshold": 0.85, "clicks": 1, "offset_x": -10, "offset_y": 0},
                         {"type": "clear", "memo": "남아있는 내용 전체 삭제", "count": 30},
-                        {"type": "type_name", "memo": "랜덤 캐릭터명 (영문)"},
+                        {"type": "type_name", "memo": "랜덤 캐릭터명 (한글)"},
                         {"type": "click", "memo": "(캐릭터 없음) 캐릭터명 확인", "image": "13b_캐릭터명_확인.png", "timeout": 20,
                          "threshold": 0.85, "clicks": 1, "offset_x": 3, "offset_y": -2},
                         _name_chk,
