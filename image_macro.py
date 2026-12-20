@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "122"
+APP_VERSION = "123"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -125,6 +125,10 @@ def lap_transform_steps(steps):
             _o = recv["click"].get("fb" if "몸 위쪽" in r.get("memo", "") else "main")
             if _o:
                 _t["offset_x"], _t["offset_y"] = int(_o[0]), int(_o[1])
+            # 거래 메뉴가 다른 캐릭터 것으로 열려 있어도 받는 캐릭터를 눌러 선택을 바꿈
+            # (메뉴 열림 = 그냥 안 누름 → 엉뚱한 캐릭터와 거래하던 문제)
+            r["unless"] = [u for u in (r.get("unless") or [])
+                           if u.get("image") not in ("s2_거래글자.png", "s2_거래글자2.png")]
             if recv.get("also_img"):
                 # 이미 받는 캐릭터가 선택돼 있으면(위쪽 이름칸) 캐릭터를 또 누르지 않음
                 r["unless"] = list(r.get("unless") or []) + [{
@@ -2821,8 +2825,11 @@ class ImageMacroApp:
                         if r.get("also") and seen(r["also"]) is None:
                             if r.get("also_grace"):
                                 # 같이 보여야 하는 그림이 계속 안 보이면 N초 뒤엔 그냥 진행 (그림이 안 맞아서 영영 멈추는 것 방지)
+                                # 단, 방금(12초 안) 받는 캐릭터를 직접 눌렀을 때만 — 아니면 엉뚱한 캐릭터가 선택된 것
                                 _ab = also_block.setdefault(rid, time.perf_counter())
-                                if time.perf_counter() - _ab < float(r["also_grace"]):
+                                _lc = max([fired_time.get(_n, -1e9) for _n in fired_time if "캐릭터 클릭" in _n] or [-1e9])
+                                if time.perf_counter() - _ab < float(r["also_grace"]) \
+                                        or time.perf_counter() - _lc > 12:
                                     continue
                             else:
                                 continue        # 같이 보여야 하는 그림
