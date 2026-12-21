@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "133"
+APP_VERSION = "134"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -1329,6 +1329,7 @@ class ImageMacroApp:
         ttk.Button(sf3, text="📂 캡처폴더", command=self.open_capture_dir).pack(side="left", padx=2)
         ttk.Button(sf3, text="🖥 화면세팅", command=self.layout_setup).pack(side="left", padx=2)
         ttk.Button(sf3, text="🏦 통장 계정", command=self._ask_recv_account).pack(side="left", padx=2)
+        ttk.Button(sf3, text="🧪 복구 시험", command=self._recover_test).pack(side="left", padx=2)
         try:
             self._chain_on = open(os.path.join(BASE_DIR, "자동연결.txt"), encoding="utf-8").read().strip() != "꺼짐"
         except Exception:
@@ -4230,7 +4231,10 @@ class ImageMacroApp:
                     b = ctypes.create_unicode_buffer(n + 1)
                     u.GetWindowTextW(h, b, n + 1)
                     if b.value.strip().startswith("리니지M") and "접속기" not in b.value:
-                        out.add(h)
+                        cb_ = ctypes.create_unicode_buffer(64)
+                        u.GetClassNameW(h, cb_, 64)
+                        if cb_.value not in ("#32770", "Ghost"):     # 알림창·'응답 없음' 대신 그려진 창은 빼고
+                            out.add(h)
                 return True
             u.EnumWindows(cb, 0)
             return out
@@ -5638,6 +5642,11 @@ class ImageMacroApp:
         self._new_client_hwnd = None
         rect = self._new_client_rect()
         h = getattr(self, "_new_client_hwnd", None)
+        if rect and h and sys.platform == "win32" and self._is_hung(h):
+            self._srv_log("🧹 이번 계정 창이 '응답 없음' → 강제 종료")
+            self._kill_hwnd(h)
+            self._wait(3.0)
+            return True
         if rect and h and sys.platform == "win32":
             import ctypes
             ctypes.windll.user32.PostMessageW(h, 0x0010, 0, 0)     # WM_CLOSE
@@ -5657,7 +5666,60 @@ class ImageMacroApp:
                 break
             time.sleep(0.3)
         self._wait(4.0)
+        try:
+            if h and sys.platform == "win32" and __import__("ctypes").windll.user32.IsWindow(h):
+                self._srv_log("🧹 이번 계정 창이 안 꺼짐 → 강제 종료")
+                self._kill_hwnd(h)
+                self._wait(2.0)
+        except Exception:
+            pass
         return closed
+
+    def _is_hung(self, h):
+        """창이 '응답 없음' 상태인지 (서버 강제 종료 뒤 게임이 멈춘 경우)"""
+        try:
+            return bool(h) and sys.platform == "win32" and bool(__import__("ctypes").windll.user32.IsHungAppWindow(h))
+        except Exception:
+            return False
+
+    def _kill_hwnd(self, h):
+        """그 창의 프로그램을 바로 강제 종료 (응답 없는 창은 눌러도 하얘지고 '프로그램 닫기' 창만 뜸)"""
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+            pid = wt.DWORD()
+            ctypes.windll.user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            hp = ctypes.windll.kernel32.OpenProcess(0x0001, False, pid.value)
+            if hp:
+                ctypes.windll.kernel32.TerminateProcess(hp, 0)
+                ctypes.windll.kernel32.CloseHandle(hp)
+                return True
+        except Exception:
+            pass
+        return False
+
+    def _kill_hung(self):
+        """응답 없는 리니지M 창 전부 강제 종료 → 몇 개 껐는지"""
+        n = 0
+        for h in list(self._list_lineage_hwnds()):
+            if self._is_hung(h) and self._kill_hwnd(h):
+                n += 1
+        if n:
+            self._srv_log(f"🧹 '응답 없음' 리니지M 창 {n}개 → 강제 종료 ('프로그램 닫기'와 같음)")
+            time.sleep(2)
+        return n
+
+    def _recover_test(self):
+        """[복구 시험] — 서버가 끊긴 것처럼 복구 순서를 그대로 해 봄"""
+        if not messagebox.askyesno("복구 시험", "서버가 끊긴 것처럼 복구를 시험합니다.\n\n"
+                                   "· 리니지M 창을 전부 끄고\n· 접속기 '서버 온라인' 확인\n· 3분 기다린 뒤 통장 로그인\n"
+                                   "· 시나리오2 다시 시작\n\n지금 할까요?", parent=self.root):
+            return
+        self._srv_log("🧪 [복구 시험] 버튼 → 서버 끊김처럼 복구 시작")
+        if self.running:
+            self._srv_flag = True                  # 하던 계정 멈추고 복구로
+        else:
+            threading.Thread(target=self._recover_server, daemon=True).start()
 
     # ================= 서버 리부트(접속 끊김) 자동 복구 =================
     def _srv_log(self, m):
@@ -5801,6 +5863,7 @@ class ImageMacroApp:
         from ctypes import wintypes
         u = ctypes.windll.user32
         found = []
+        hung_dlg = []
 
         def _txt(h):
             n = u.GetWindowTextLengthW(h)
@@ -5821,6 +5884,8 @@ class ImageMacroApp:
                 t = _txt(h)
                 if t.startswith("LineageM.exe") or (t == "리니지M 접속기" and _cls(h) == "#32770"):
                     found.append((h, t))
+                elif t.startswith("리니지M") and "접속기" not in t and _cls(h) == "#32770":
+                    hung_dlg.append(h)         # '프로그램이 응답하지 않습니다' 창
             except Exception:
                 pass
             return True
@@ -5828,6 +5893,14 @@ class ImageMacroApp:
             u.EnumWindows(cb, 0)
         except Exception:
             return 0
+        if hung_dlg:
+            # 응답 없는 게임 창 → 프로그램 닫기 (강제 종료하면 이 창도 같이 사라짐)
+            if not self._kill_hung():
+                for h in hung_dlg:
+                    try:
+                        u.PostMessageW(h, 0x0010, 0, 0)
+                    except Exception:
+                        pass
         for h, t in found:
             msg = ""
             try:
@@ -5865,7 +5938,13 @@ class ImageMacroApp:
             pass
         try:
             if self.running and not getattr(self, "_srv_flag", False) and not getattr(self, "_recovering", False):
-                if self._disconnect_seen():
+                hung = [h for h in self._list_lineage_hwnds() if self._is_hung(h)]
+                self._hung_n = (getattr(self, "_hung_n", 0) + 1) if hung else 0
+                if self._hung_n >= 3:
+                    self._hung_n = 0
+                    self._srv_flag = True
+                    self._srv_log(f"🔌 리니지M 창 {len(hung)}개가 1분 가까이 '응답 없음' (서버 강제 종료로 보임) → 복구 시작")
+                elif self._disconnect_seen():
                     self._srv_flag = True
                     self._srv_log("🔌 '서버와 접속이 끊겼습니다' 문구 보임 → 하던 것 멈추고 복구 시작")
         except Exception:
@@ -5882,6 +5961,7 @@ class ImageMacroApp:
         import ctypes.wintypes as wt
         u = ctypes.windll.user32
         q = imread_gray(img_path("마_게임종료문구.png")) if img_exists("마_게임종료문구.png") else None
+        self._kill_hung()
         hs = list(self._list_lineage_hwnds())
         for h in hs:
             try:
