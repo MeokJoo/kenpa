@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "135"
+APP_VERSION = "136"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -4727,7 +4727,7 @@ class ImageMacroApp:
         if t == "watch":
             return self._run_watch(s, templates)
         if t == "smart":
-            if LAPTOP and getattr(self, "_place_failed", False):
+            if getattr(self, "_place_failed", False):
                 # 노트북: 아까 창을 못 옮겼으면(가운데에 떠서 Pp 창을 가림) → 규칙 시작 전에 한 번 더 왼쪽 아래로
                 def _lgp(m):
                     try:
@@ -4755,7 +4755,7 @@ class ImageMacroApp:
                     pass
             self._close_res_panel()
             ok = self._place_new_client(_lg)
-            for _k in range(3 if LAPTOP else 0):
+            for _k in range(3):
                 # 노트북: 해상도 바꾼 직후엔 창이 아직 움직이는 중이라 못 옮길 때가 있음 → 2초 뒤 다시
                 if ok or not self._wait(2.0):
                     break
