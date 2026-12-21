@@ -41,26 +41,22 @@ except ImportError as e:
     sys.exit(1)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DIST = os.path.exists(os.path.join(BASE_DIR, "배포판.txt"))      # 친구 배포판 (linMmacro)
-USER_IMG_DIR = os.path.join(BASE_DIR, "내그림")                    # 내 통장 이름 그림 등 (업데이트해도 안 지워짐)
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "177"
+APP_VERSION = "136"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
 LAUNCHER_REF = {"01_회원가입버튼.png": (141, 437), "s2_idlabel.png": (108, 198)}
 SRV_REF_RELOAD = (442, 292)      # 접속기 '서버 온라인' 옆 ↻ (기준 위치)
 SCENARIOS = [("시나리오1 · 새 계정 만들기", "시나리오.json"), ("시나리오2 · 기존 계정 다이아 모으기", "시나리오2.json")]
-if DIST:
-    SCENARIOS = [("다이아 모으기 (출석·우편·통장 거래)", "시나리오2.json")]
 SCENE_DIR = os.path.join(BASE_DIR, "장면캡처")
 os.makedirs(IMG_DIR, exist_ok=True)
 
 STEP_NAMES = {
     "click": "이미지 클릭",
     "click_if": "있으면 클릭",
-    "place_client": "새 창 왼쪽 아래로",
+    "place_client": "새 창 위쪽 가운데로",
     "touch_new": "화면 터치 (새 창 확인 후)",
     "hud_lv_check": "레벨 다시 확인 (게임 화면)",
     "wait_img": "이미지 대기",
@@ -93,11 +89,6 @@ def lap_transform_steps(steps):
     K = float(info.get("k", LAP_K))
 
     recv = info.get("recv", {})
-    if DIST:
-        # 배포판: 통장 이름 그림은 친구가 찍은 것(내그림) → Pp 전용 설정은 빼고 위쪽 이름칸은 ⑤ 그림으로
-        recv = dict(recv)
-        recv["name"] = ""
-        recv["also_img"] = "마_ewfw선택됨.png"
 
     def spec(sp):
         if not isinstance(sp, dict):
@@ -128,12 +119,6 @@ def lap_transform_steps(steps):
                 sp[kk] = int(round(sp[kk] * k))
 
     def rule(r):
-        if DIST and (str(r.get("memo", "")).startswith("좌측 '선택 대상' 탭 열기")
-                     or str(r.get("memo", "")).startswith("선택 대상 탭 글자가 가려짐")):
-            # 배포판: 통장 머리 위 이름이 이미 보이면 탭 열기 건너뛰고 바로 통장 클릭 (빨리)
-            r["unless"] = list(r.get("unless") or []) + [{
-                "image": "마_ewfw.png", "threshold": float(recv.get("threshold", 0.72)),
-                "pos": None, "radius": 0, "offset_x": 0, "offset_y": 0}]
         _t = r.get("target")
         if isinstance(_t, dict) and _t.get("image") in (recv.get("images") or []) and recv.get("click"):
             # 노트북 받는 캐릭터: 닉네임 아래 머리 쪽을 누름 (안 되면 조금 더 아래 몸)
@@ -159,26 +144,8 @@ def lap_transform_steps(steps):
             r["also"] = {"image": recv["also_img"], "threshold": float(recv.get("also_thr", 0.75)),
                          "pos": None, "radius": 0, "offset_x": 0, "offset_y": 0}
             r["also_grace"] = float(recv.get("also_grace", 8))
-        if DIST and r.get("teleport") and isinstance(r.get("when"), dict) \
-                and r["when"].get("image") == "지_지도제목지저성.png":
-            r["when"]["threshold"] = 0.8      # 큰 화면에선 일치도가 0.88 정도
-        if DIST and not r.get("need") and any(k in str(r.get("memo", "")) for k in ("선택 대상", "ewfw", "통장")):
-            # 지저성 도착(미니맵 아래 '지저성 마을') 뒤에만: 선택 대상 탭 → 통장 클릭 → 거래
-            r["need"] = {"image": "지_지저성마을지역.png", "threshold": 0.72, "pos": None, "radius": 0,
-                         "offset_x": 0, "offset_y": 0}
-        if DIST and "빙글빙글" in str(r.get("memo", "")) and not r.get("need"):
-            # 통장 찾아 빙글빙글 도는 건 지저성 마을에 도착한 뒤에만 (지도 이동 중엔 안 걸음)
-            r["need"] = {"image": "지_지저성마을지역.png", "threshold": 0.72, "pos": None, "radius": 0,
-                         "offset_x": 0, "offset_y": 0}
         for kk in ("when", "target", "also", "pause_need"):
             spec(r.get(kk))
-        if DIST and r.get("unless"):
-            for u in r["unless"]:
-                if u.get("image") in ("마_받는대상이름.png", "마_받는대상목록.png"):
-                    u["image"] = "마_ewfw선택됨.png" if u["image"] == "마_받는대상이름.png" else "마_ewfw목록.png"
-        if r.get("unless") and not big_tele_ready():
-            # 노트북은 지저성 지도 이동을 안 씀 → 지도 그림 확인은 빼서 빠르게
-            r["unless"] = [u for u in r["unless"] if not str(u.get("image", "")).startswith("지_")]
         for _sp in [r.get("when"), r.get("target")] + list(r.get("unless") or []):
             if isinstance(_sp, dict) and _sp.get("image") in (recv.get("images") or []):
                 # 받는 캐릭터 이름: 게임 화면 전체에서 찾되, 아래 채팅 글자 칸은 지우고 찾음 (채팅에 같은 이름이 떠도 안 누름)
@@ -203,16 +170,6 @@ def lap_transform_steps(steps):
                 rule(r)
         for r in st.get("rules", []) or []:
             rule(r)
-        if DIST:
-            # 형 노트북 전용 규칙(게라드 옆 Pp 찾아 걷기, 데스크탑 받는 캐릭터 거래 취소)은 배포판에선 뺌
-            def _keep(r):
-                m = str(r.get("memo", ""))
-                return not ("게라드 기준으로 Pp" in m or "데스크탑 받는 캐릭터" in m)
-            for grp in ("always", "assist"):
-                if isinstance(st.get(grp), dict) and st[grp].get("rules"):
-                    st[grp]["rules"] = [r for r in st[grp]["rules"] if _keep(r)]
-            if st.get("rules"):
-                st["rules"] = [r for r in st["rules"] if _keep(r)]
         if st.get("type") in IMAGE_STEPS or st.get("type") == "check_error":
             spec(st)
         out.append(st)
@@ -767,86 +724,6 @@ def acc_ensure_today():
             return False
 
 
-def _deep_blue_mask(bgr):
-    """진한 파란 글자(혈맹원 이름 등)만 흰색인 흑백 그림"""
-    h = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-    m = (h[..., 0] >= 95) & (h[..., 0] <= 125) & (h[..., 1] >= 120) & (h[..., 2] >= 120)
-    return (m * 255).astype(np.uint8)
-
-
-RECV_NAME_IMGS = ("마_ewfw.png", "마_ewfw2.png", "마_ewfw3.png", "마_ewfw목록.png", "s2_ewfw대상.png",
-                  "마_ewfw선택됨.png", "s2_ewfw선택됨.png")
-
-
-def _is_deep_blue_name(name):
-    """배포판: 찍은 통장 이름이 진한 파란 글자인지 (그러면 글자 색만 뽑아서 비교)"""
-    try:
-        p = os.path.join(USER_IMG_DIR, name)
-        if not os.path.isfile(p):
-            return False
-        im = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
-        d = int((_deep_blue_mask(im) > 0).sum())
-        return d >= 30 and d > int((_blue_text_mask(im) > 0).sum())
-    except Exception:
-        return False
-
-
-DIST_DROP = ()        # (빼는 규칙 없음 — '선택 대상' 탭은 지저성 도착 뒤에만: 규칙의 need 로 막음)
-
-
-def dist_drop_steps(steps):
-    """배포판: DIST_DROP 에 적은 규칙은 안 씀"""
-    if not DIST or not DIST_DROP:
-        return steps
-    import copy as _cp
-    steps = _cp.deepcopy(steps)
-
-    def keep(r):
-        return not str(r.get("memo", "")).startswith(DIST_DROP)
-    for st in steps:
-        for grp in ("always", "assist"):
-            if isinstance(st.get(grp), dict) and st[grp].get("rules"):
-                st[grp]["rules"] = [r for r in st[grp]["rules"] if keep(r)]
-        if st.get("rules"):
-            st["rules"] = [r for r in st["rules"] if keep(r)]
-        for it in st.get("items", []) or []:
-            if isinstance(it, dict) and it.get("rules"):
-                it["rules"] = [r for r in it["rules"] if keep(r)]
-    return steps
-
-
-def dist_name_steps(steps):
-    """배포판: 통장 이름이 진한 파란 글자면 → 배경 빼고 글자 색만으로 찾기 (뒤 배경이 바뀌어도 찾음)"""
-    if not DIST:
-        return steps
-    deep = {n for n in RECV_NAME_IMGS if _is_deep_blue_name(n)}
-    if not deep:
-        return steps
-    import copy as _cp
-    steps = _cp.deepcopy(steps)
-
-    def fix(sp):
-        if isinstance(sp, dict) and sp.get("image") in deep:
-            sp["deep_blue"] = True
-            sp["blue_text"] = False
-            sp["threshold"] = min(float(sp.get("threshold", 0.8)), 0.6)
-
-    def rule(r):
-        for kk in ("when", "target", "also", "pause_need", "need"):
-            fix(r.get(kk))
-        for kk in ("unless", "pause_if"):
-            for sp in r.get(kk) or []:
-                fix(sp)
-    for st in steps:
-        for grp in ("always", "assist"):
-            for r in (st.get(grp) or {}).get("rules", []) or []:
-                rule(r)
-        for r in st.get("rules", []) or []:
-            rule(r)
-        fix(st)
-    return steps
-
-
 def _blue_text_mask(bgr):
     """하늘색 글자(캐릭터 이름) 부분만 흰색인 흑백 그림"""
     h = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
@@ -1005,92 +882,7 @@ def lap_info():
     return _LAPINFO
 
 
-# 게임 창 가로가 이보다 크면 800x450이 아님 → 해상도 바꾸기 시도 (800x450 창은 가로 818~890)
-RES_FIX_W = 920
-# 이보다 작아도 800x450이 아님 (640x360 등) → 800x450으로 바꿈
-RES_MIN_W = 770
-
-
-def res_wrong(w):
-    """새 게임 창 가로(제목줄·옆줄 포함)로 봐서 800x450이 아니면 True"""
-    return w >= RES_FIX_W or w < RES_MIN_W
-
-# 게임 창(제목줄 포함) 왼쪽 위 기준 내 캐릭터 자리 = 게임 화면 한가운데
-CHAR_CENTER = (405, 250)
-
-_UI_NAMES = ("마_소지품버튼.png", "s2_거래글자.png", "마_메뉴버튼.png", "마_우편함.png", "s2_선택대상탭.png", "규_AUTO.png")
-
-
-def detect_ui_size():
-    """지금 화면의 리니지M 글자 크기: '큼'(노트북형, 1.25배) / '보통'(PC형) / None(게임 화면이 안 보여 모름)"""
-    try:
-        with mss.mss() as sc:
-            g = cv2.cvtColor(np.array(sc.grab(sc.monitors[0])), cv2.COLOR_BGRA2GRAY)
-        pc = big = 0
-        for n in _UI_NAMES:
-            a_ = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR, n), np.uint8), cv2.IMREAD_GRAYSCALE)
-            b_ = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR_LAP, n), np.uint8), cv2.IMREAD_GRAYSCALE)
-            if a_ is None or b_ is None:
-                continue
-            va = float(cv2.minMaxLoc(cv2.matchTemplate(g, a_, cv2.TM_CCOEFF_NORMED))[1])
-            vb = float(cv2.minMaxLoc(cv2.matchTemplate(g, b_, cv2.TM_CCOEFF_NORMED))[1])
-            if max(va, vb) >= 0.85 and abs(va - vb) >= 0.08:
-                if va > vb:
-                    pc += 1
-                else:
-                    big += 1
-        if big >= 2 and big > pc:
-            return "큼"
-        if pc >= 2 and pc > big:
-            return "보통"
-    except Exception:
-        pass
-    return None
-
-
-TELE_IMGS = ("지_지저성마을지역.png", "지_목록지저성.png", "지_지도제목지저성.png", "지_이동하기.png",
-             "지_지도.png", "지_아덴대륙.png")
-
-
-def big_tele_ready():
-    """배포판 큰 글자 화면: 큰 화면용 지도 그림이 다 있으면 지저성 지도 이동도 함"""
-    # 지도 화면은 큰 글자 PC도 크기가 같음 → 지도 그림은 PC 것 그대로, '지저성 마을' 지역 글자만 큰 화면용
-    return DIST and os.path.isfile(os.path.join(IMG_DIR_LAP, "지_지저성마을지역.png"))
-
-
-def ui_size_saved():
-    try:
-        v = open(os.path.join(BASE_DIR, "화면크기.txt"), encoding="utf-8").read().strip()
-        if v:
-            return v
-    except Exception:
-        pass
-    # 아직 못 쟀으면 모니터 해상도로: 가로 1920 이하(FHD) → 게임 글자 큼 / 2560(QHD) 이상 → 보통
-    try:
-        if sys.platform == "win32":
-            w = ctypes.windll.user32.GetSystemMetrics(0)
-            try:
-                # 모니터 여러 개면 통장 창이 있는 모니터 기준
-                v = open(os.path.join(BASE_DIR, "받는창위치.txt"), encoding="utf-8").read().strip().split(",")
-                px, py = int(v[0]) + 200, int(v[1]) + 100
-                with mss.mss() as sc:
-                    m = next((m for m in sc.monitors[1:] if m["left"] <= px < m["left"] + m["width"]
-                              and m["top"] <= py < m["top"] + m["height"]), None)
-                if m:
-                    w = m["width"]
-            except Exception:
-                pass
-            return "큼" if w <= 2000 else "보통"
-    except Exception:
-        pass
-    return ""
-
-
 def img_path(name):
-    if name:
-        u = os.path.join(USER_IMG_DIR, name)
-        if os.path.isfile(u):
-            return u                  # 내가 찍은 그림(통장 이름 등)이 먼저
     if LAPTOP and name:
         q = os.path.join(IMG_DIR_LAP, name)
         if os.path.isfile(q):
@@ -1330,46 +1122,6 @@ def describe(step):
     return " · ".join(x for x in (memo, detail) if x)
 
 
-# ---------- 배포판: 허가 목록 (깃 저장소의 허가목록.json) ----------
-def pc_id():
-    """이 PC 고유번호 (윈도우 MachineGuid → 8자리)"""
-    raw = ""
-    try:
-        import winreg
-        k = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography", 0,
-                           winreg.KEY_READ | getattr(winreg, "KEY_WOW64_64KEY", 0))
-        raw = winreg.QueryValueEx(k, "MachineGuid")[0]
-    except Exception:
-        import uuid
-        raw = str(uuid.getnode())
-    import hashlib
-    h = hashlib.sha256(("linM:" + raw).encode()).hexdigest().upper()
-    return h[:4] + "-" + h[4:8]
-
-
-def perm_info():
-    """(허가 여부, 이유, {이름, 계정수, ...})"""
-    try:
-        with open(os.path.join(BASE_DIR, "허가목록.json"), encoding="utf-8-sig") as f:
-            d = json.load(f)
-    except Exception as e:
-        return False, f"허가목록.json 을 못 읽음 ({e}) → 업데이트.bat 실행", {}
-    if d.get("전체정지"):
-        return False, str(d.get("전체정지_메시지") or "관리자가 전체 사용을 멈췄습니다"), {}
-    me = pc_id()
-    ent = (d.get("PC") or {}).get(me)
-    if not ent:
-        return False, f"등록되지 않은 PC입니다. PC번호 [{me}] 를 관리자에게 보내 주세요", {}
-    if ent.get("사용") is False:
-        return False, "관리자가 이 PC의 사용을 멈췄습니다", ent
-    end = str(ent.get("기간") or "").strip()
-    if end and time.strftime("%Y-%m-%d") > end:
-        return False, f"사용 기간이 끝났습니다 ({end})", ent
-    ent = dict(ent)
-    ent.setdefault("계정수", d.get("기본계정수", 50))
-    return True, "", ent
-
-
 class ImageMacroApp:
     def __init__(self, root):
         self.root = root
@@ -1515,7 +1267,7 @@ class ImageMacroApp:
         sf = ttk.Frame(r)
         sf.grid(row=5, column=0, columnspan=2, sticky="ew", **pad)
         ttk.Label(sf, text="시나리오:", font=("맑은 고딕", 10, "bold")).pack(side="left", padx=2)
-        self.scen_var = tk.StringVar(value=SCENARIOS[-1][0])
+        self.scen_var = tk.StringVar(value=SCENARIOS[1][0])
         cb = ttk.Combobox(sf, textvariable=self.scen_var, values=[n for n, _ in SCENARIOS], state="readonly", width=26)
         cb.pack(side="left", padx=2)
         cb.bind("<<ComboboxSelected>>", lambda e: self.switch_scenario())
@@ -1529,14 +1281,8 @@ class ImageMacroApp:
             pass
         self.pc_mode = tk.StringVar(value=_pm)
         self._pc_mode = _pm
-        if DIST:
-            # 배포판: 게임 글자가 크게 나오는 PC(노트북형)면 노트북용 그림을 씀 (화면크기.txt, 실행할 때 자동으로 잼)
-            _pm = "노트북용" if ui_size_saved() == "큼" else "데스크탑용"
-            self.pc_mode.set(_pm)
-            self._pc_mode = _pm
         pcb = ttk.Combobox(sf, textvariable=self.pc_mode, values=["데스크탑용", "노트북용"], state="readonly", width=9)
-        if not DIST:
-            pcb.pack(side="left", padx=2)
+        pcb.pack(side="left", padx=2)
 
         def _pc_changed(_e=None):
             self._pc_mode = self.pc_mode.get()
@@ -1584,27 +1330,12 @@ class ImageMacroApp:
         ttk.Button(sf3, text="🖥 화면세팅", command=self.layout_setup).pack(side="left", padx=2)
         ttk.Button(sf3, text="🏦 통장 계정", command=self._ask_recv_account).pack(side="left", padx=2)
         ttk.Button(sf3, text="🧪 복구 시험", command=self._recover_test).pack(side="left", padx=2)
-        self.tele_var = tk.BooleanVar(value=self._tele_on())
-
-        def _tele_toggle():
-            try:
-                with open(os.path.join(BASE_DIR, "지저성이동.txt"), "w", encoding="utf-8") as f:
-                    f.write("켬" if self.tele_var.get() else "끔")
-            except Exception:
-                pass
-            self.set_status("🗺 지저성 마을로 지도 이동 " + ("켬" if self.tele_var.get() else "끔"), "#74b9ff")
-        ttk.Checkbutton(sf3, text="🗺지저성", variable=self.tele_var, command=_tele_toggle).pack(side="left", padx=2)
-        if DIST:
-            ttk.Button(sf3, text="⚙ 처음 설정", command=self._dist_setup).pack(side="left", padx=2)
         try:
             self._chain_on = open(os.path.join(BASE_DIR, "자동연결.txt"), encoding="utf-8").read().strip() != "꺼짐"
         except Exception:
             self._chain_on = True
-        if DIST:
-            self._chain_on = False
         self.chain_var = tk.BooleanVar(value=self._chain_on)
-        if not DIST:
-            ttk.Checkbutton(sf3, text="🔁2→1", variable=self.chain_var, command=self.toggle_chain).pack(side="left", padx=2)
+        ttk.Checkbutton(sf3, text="🔁2→1", variable=self.chain_var, command=self.toggle_chain).pack(side="left", padx=2)
         self.edit_mode = tk.BooleanVar(value=False)
         ttk.Checkbutton(sf3, text="편집", variable=self.edit_mode, command=self._apply_edit_mode).pack(side="right", padx=4)
         self.root.after(100, self._apply_edit_mode)
@@ -1728,7 +1459,7 @@ class ImageMacroApp:
 
     def _run_chain(self, which):
         """시나리오2 ↔ 시나리오1 자동 넘어가기"""
-        name = SCENARIOS[0][0] if which == "s1" else SCENARIOS[-1][0]
+        name = SCENARIOS[0][0] if which == "s1" else SCENARIOS[1][0]
         self.scen_var.set(name)
         self.switch_scenario()
         self._chain_mode = which
@@ -2740,7 +2471,6 @@ class ImageMacroApp:
     def _run_smart(self, s, templates):
         """스마트 재생: ① 규칙(보이면 바로) → ② 녹화 동작 → ③ 반복 동작 → ④ 도움 규칙 → ⑤ 녹화 위치 클릭.
         막혀도 멈추지 않고 계속 확인. '끝' 규칙이 실행되거나 최대 시간이 지나면 다음 단계로."""
-        self._tele_here = False          # 계정마다: 아직 지저성 마을인지 모름
         items = s.get("items", [])
         window = max(1, int(s.get("window", 6)))
         factor = float(s.get("fallback_factor", 1.5))
@@ -2819,7 +2549,7 @@ class ImageMacroApp:
         log(f"===== 스마트 재생 시작: 규칙 {len(always_rules)}개 사용 / 그림 없어서 건너뜀 {len(skipped)}개"
             f" (그림 폴더: {IMG_DIR})")
         for m in skipped:
-            log(f"   건너뜀(그림 없음): {str(m).replace('Pplhmlze', '통장') if DIST else m}")
+            log(f"   건너뜀(그림 없음): {m}")
         if skipped:
             status(f"⚠ 그림이 없는 규칙 {len(skipped)}개 건너뜀 — images 폴더 확인 (실행기록.txt)")
 
@@ -2901,19 +2631,6 @@ class ImageMacroApp:
                     new_box = {"left": int(L), "top": int(T), "width": int(R_ - L), "height": int(B_ - T)}
                     if new_box != roi["box"]:
                         log(f"게임 창 찾음: {new_box}")
-                        if not LAPTOP and sys.platform == "win32" and not getattr(self, "_dpi_warned", False):
-                            # 게임 창이 있는 모니터의 화면 배율 (100%가 아니면 그림이 안 맞음)
-                            try:
-                                import ctypes.wintypes
-                                _pt = ctypes.wintypes.POINT(int(cx), int(cy))
-                                _hm = ctypes.windll.user32.MonitorFromPoint(_pt, 2)
-                                _dx, _dy = ctypes.c_uint(), ctypes.c_uint()
-                                ctypes.windll.shcore.GetDpiForMonitor(_hm, 0, ctypes.byref(_dx), ctypes.byref(_dy))
-                                if _dx.value and _dx.value != 96:
-                                    self._dpi_warned = True
-                                    log(f"⚠ 게임 창이 있는 모니터의 화면 배율이 {round(_dx.value / 96 * 100)}% → 100%로 바꿔야 그림을 찾을 수 있어요")
-                            except Exception:
-                                pass
                     roi["box"] = new_box
                 else:
                     if roi["box"] is not None:
@@ -2958,7 +2675,7 @@ class ImageMacroApp:
             return (cv2.cvtColor(raw_, cv2.COLOR_BGRA2GRAY), box["left"], box["top"], extra)
 
         _rc = self._new_client_rect()
-        if _rc and res_wrong(_rc[2] - _rc[0]):
+        if _rc and _rc[2] - _rc[0] >= 1000:
             # 창이 아직 큼 = 해상도가 안 바뀜 → 여기서 직접 1280x720으로 바꿔봄
             log(f"게임 창이 큼 (가로 {_rc[2] - _rc[0]}) → 해상도 800x450으로 바꾸기 시도")
             self._ensure_1280(log)
@@ -3017,16 +2734,13 @@ class ImageMacroApp:
                             return None
                         return int(gl + so[0] + sx), int(gt + so[1] + sy)
                     since = now - (stuck["t"] if stuck["stage"] else last_any)
-                    # 배포판 시나리오2(출석·우편·거래)는 오래 기다릴 일이 없음 → 20초만 멈춰도 ESC로 풀어봄
-                    _stuck_sec = 20 if (DIST and str(s.get("memo", "")).startswith("시나리오2")) else 60
-                    if stuck["stage"] == 0 and since > _stuck_sec and not force_kill:
+                    if stuck["stage"] == 0 and since > 60 and not force_kill:
                         self._save_stuck(frame, s.get("memo", ""), log_path)
                         if self._server_lost_check("(1분 막힘)"):
                             self._srv_flag = True
                             return "server_down"
-                        log(f"⛔ {_stuck_sec}초 동안 아무것도 못 누름 → 막힘 기록 저장 · ESC 눌러봄")
-                        if self._keys_ok():
-                            self._tap(keyboard.Key.esc)
+                        log("⛔ 1분 동안 아무것도 못 누름 → 막힘 기록 저장 · ESC 눌러봄")
+                        self._tap(keyboard.Key.esc)
                         stuck.update(stage=1, t=now)
                         continue
                     if stuck["stage"] == 1 and since > 10 and not force_kill:
@@ -3122,13 +2836,6 @@ class ImageMacroApp:
                             continue        # 진행도: 지금 퀘스트 단계의 규칙이 아님
                         if not self._rule_ok(r, now, used.get(rid, 0), fired_count.get(rid, 0), fired_names):
                             continue
-                        if r.get("teleport") and not self._tele_on():
-                            continue        # 지저성 마을로 이동 꺼짐
-                        if r.get("teleport") and getattr(self, "_tele_here", False):
-                            continue        # 이미 지저성 마을에 있음 (지도에서 확인함) → 지도 이동 안 함
-                        if r.get("need") and self._tele_on() and not getattr(self, "_tele_here", False) \
-                                and seen(r["need"]) is None:
-                            continue        # 통장 있는 마을(지저성)에 도착해야 통장 찾기 시작
                         if r.get("pause_need") and not sticky.get("need") and seen(r["pause_need"]) is not None:
                             sticky["need"] = True     # 한 번이라도 보였을 때만 쉬기 적용
                         if r.get("pause_if") and (sticky.get("need") or not r.get("pause_need")) \
@@ -3316,18 +3023,7 @@ class ImageMacroApp:
                             cx = cy = None
                         if r.get("pre_delay") and cx is not None:
                             self._wait(float(r["pre_delay"]))      # 화면이 안정될 때까지 잠깐 기다렸다가 누름
-                        if cx is not None and r.get("drag"):
-                            # 그 자리를 누른 채로 끌기 (목록 내리기)
-                            _dx, _dy = r["drag"]
-                            self.ms.position = (int(cx), int(cy))
-                            self._wait(0.1)
-                            self.ms.press(mouse.Button.left)
-                            for _k in range(1, 13):
-                                self.ms.position = (int(cx + _dx * _k / 12), int(cy + _dy * _k / 12))
-                                time.sleep(0.03)
-                            self._wait(0.15)
-                            self.ms.release(mouse.Button.left)
-                        elif cx is not None and r.get("scroll"):
+                        if cx is not None and r.get("scroll"):
                             # 마우스를 그 자리에 두고 휠 굴리기 (+ 위로 / - 아래로)
                             self.ms.position = (int(cx), int(cy))
                             self._wait(0.15)
@@ -3339,16 +3035,8 @@ class ImageMacroApp:
                                 self._click(int(cx), int(cy), 1)
                                 self._wait(float(r["click_gap"]))
                         elif cx is not None:
-                            _tg = r.get("target") or {}
-                            if sys.platform == "win32" and _tg.get("image") == "규_기준_타이틀.png" \
-                                    and int(_tg.get("offset_x", 0)) >= 700 and self._is_receiver_hwnd(self._root_at(cx, cy)):
-                                # 게임 끄기 X 를 누르려는데 그 자리가 통장 창 → 절대 안 누름
-                                if not _dbg.get(("recvX", r["memo"])):
-                                    _dbg[("recvX", r["memo"])] = 1
-                                    log(f"🛡 '{r['memo']}' — 누를 X가 통장 창 위 → 안 누름")
-                                continue
                             self._click(int(cx), int(cy), r["clicks"])
-                        if r.get("hold_key") and self._keys_ok():
+                        if r.get("hold_key"):
                             keys = parse_key_combo(r["hold_key"])
                             for k in keys:
                                 self.kb.press(k)
@@ -3356,9 +3044,6 @@ class ImageMacroApp:
                             for k in reversed(keys):
                                 self.kb.release(k)
                         used[rid] = time.perf_counter()
-                        self._last_fire_t = time.time()
-                        if r.get("tele_here"):
-                            self._tele_here = True      # 지도에 '지저성 마을'이 떠 있음 = 이미 여기 → 이동 안 함
                         fired_count[rid] = fired_count.get(rid, 0) + 1
                         fired_names.add(r["memo"])
                         for _mk in r.get("marks", []) or []:
@@ -3373,9 +3058,7 @@ class ImageMacroApp:
                         self._auto_shot(frame[3].get("raw"), r["memo"])     # 누르기 직전 화면 자동 저장
                         status(f"▶ {label}: {r['memo']}  ({min(ptr + 1, len(items))}/{len(items)})  (F8 정지)")
                         _memo_show = r['memo']
-                        if DIST:
-                            _memo_show = _memo_show.replace("Pplhmlze", "통장").replace("Pp 쪽", "통장 쪽").replace("ewfw", "통장")
-                        elif LAPTOP and lap_info().get("recv", {}).get("name"):
+                        if LAPTOP and lap_info().get("recv", {}).get("name"):
                             _memo_show = _memo_show.replace("ewfw", lap_info()["recv"]["name"])   # 노트북: 받는 캐릭터 이름으로 보이게
                         log(f"▶ {_memo_show}  클릭 ({cx}, {cy})")
                         if r.get("finish"):
@@ -3840,53 +3523,6 @@ class ImageMacroApp:
     def start(self, from_index=0, resume_acc=None):
         if self.running:
             return
-        if DIST and sys.platform == "win32" and not getattr(self, "_dpi_ok_asked", False):
-            try:
-                _bad = []
-                import ctypes.wintypes as _wt
-
-                @ctypes.WINFUNCTYPE(_wt.BOOL, _wt.HANDLE, _wt.HDC, ctypes.POINTER(_wt.RECT), _wt.LPARAM)
-                def _mcb(hm, _hdc, _rc, _l):
-                    _dx, _dy = ctypes.c_uint(), ctypes.c_uint()
-                    ctypes.windll.shcore.GetDpiForMonitor(hm, 0, ctypes.byref(_dx), ctypes.byref(_dy))
-                    if _dx.value and _dx.value != 96:
-                        _bad.append(round(_dx.value / 96 * 100))
-                    return True
-                ctypes.windll.user32.EnumDisplayMonitors(None, None, _mcb, 0)
-                if _bad:
-                    self._dpi_ok_asked = True
-                    if not messagebox.askyesno("화면 배율", f"화면 배율이 100%가 아닌 모니터가 있어요 ({', '.join(str(b) + '%' for b in _bad)}).\n"
-                                               "게임 창이 그 모니터에 있으면 그림을 못 찾습니다.\n\n"
-                                               "바탕화면 오른쪽 클릭 → 디스플레이 설정 → 배율 100%\n"
-                                               "(모니터가 여러 개면 게임 띄울 모니터를 100%로)\n\n그래도 실행할까요?", parent=self.root):
-                        return
-            except Exception:
-                pass
-        if DIST:
-            _sz = detect_ui_size()
-            if _sz:
-                _pm = "노트북용" if _sz == "큼" else "데스크탑용"
-                if _sz != ui_size_saved():
-                    try:
-                        with open(os.path.join(BASE_DIR, "화면크기.txt"), "w", encoding="utf-8") as f:
-                            f.write(_sz)
-                        with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                            f.write(time.strftime("%H:%M:%S ") + f"🖥 게임 글자 크기: {_sz} → "
-                                    + ("큰 화면용 그림 사용\n" if _sz == "큼" else "보통 그림 사용\n"))
-                    except Exception:
-                        pass
-                self.pc_mode.set(_pm)
-                self._pc_mode = _pm
-            ok, why, _ent = perm_info()
-            if not ok:
-                try:
-                    with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                        f.write(time.strftime("%H:%M:%S ") + f"⛔ 사용 불가: {why}\n")
-                except Exception:
-                    pass
-                self.set_status(f"⛔ {why}", "#fab1a0")
-                messagebox.showwarning("사용 불가", f"{why}\n\nPC번호: {pc_id()}", parent=self.root)
-                return
         if not getattr(self, "_chain_starting", False):
             self._chain_mode = ""          # 손으로 시작 → 자동 넘어가기 기록 지움
         self._chain_starting = False
@@ -3968,7 +3604,6 @@ class ImageMacroApp:
             return
         set_laptop(getattr(self, "_pc_mode", "데스크탑용") == "노트북용")
         run_steps = lap_transform_steps(self.steps) if LAPTOP and lap_info() else self.steps
-        run_steps = dist_name_steps(dist_drop_steps(run_steps))
         templates = {}
         for s in run_steps:
             for _, f, _ in step_images(s):
@@ -3998,67 +3633,17 @@ class ImageMacroApp:
         self._git_err = self._git_err[0][:160]
         return r.returncode, (r.stdout or "").strip()
 
-    def _repo_name(self):
-        return "linMmacro" if DIST else "kenpa"
-
-    def _zip_check(self):
-        """git 없이: 깃허브의 image_macro.py 버전 숫자만 읽어서 비교 (git 없는 PC용)"""
-        import urllib.request
-        if time.time() - getattr(self, "_zip_last", 0) < 170:
-            return                      # 3분에 한 번만
-        self._zip_last = time.time()
-        try:
-            url = f"https://raw.githubusercontent.com/MeokJoo/{self._repo_name()}/main/image_macro.py?t={int(time.time())}"
-            with urllib.request.urlopen(url, timeout=20) as r:
-                head = r.read(4096).decode("utf-8", "ignore")
-            m = re.search(r'APP_VERSION = "(\d+)"', head)
-        except Exception as e:
-            self._upd_note(f"업데이트 확인 안 됨 (git 없음, 인터넷 받기 실패): {e}")
-            return
-        if not m:
-            return
-        self._upd_note("")
-        newv = m.group(1)
-        if int(newv) <= int(APP_VERSION) or getattr(self, "_upd_asked", None) == "zip" + newv:
-            return
-        self._upd_asked = "zip" + newv
-        self._upd_zip = True
-        self.ui(lambda: self._upd_prompt(f"ver.{newv} (git 없이 압축으로 받음)"))
-
-    def _zip_apply(self):
-        """깃허브에서 압축(zip)으로 받아서 이 폴더에 덮어쓰기 (계정·기록·내그림은 압축에 없어서 그대로)"""
-        import urllib.request, zipfile, io
-        url = f"https://codeload.github.com/MeokJoo/{self._repo_name()}/zip/refs/heads/main"
-        with urllib.request.urlopen(url, timeout=120) as r:
-            data = r.read()
-        z = zipfile.ZipFile(io.BytesIO(data))
-        names = [n for n in z.namelist() if not n.endswith("/")]
-        root = names[0].split("/")[0] + "/" if names else ""
-        n_ok = 0
-        for n in names:
-            rel = n[len(root):] if n.startswith(root) else n
-            if not rel:
-                continue
-            dst = os.path.join(BASE_DIR, *rel.split("/"))
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            tmp = dst + ".새것"
-            with open(tmp, "wb") as f:
-                f.write(z.read(n))
-            os.replace(tmp, dst)
-            n_ok += 1
-        return n_ok
-
     def _upd_check(self):
         """1분마다 저장소에 새 버전이 있는지 확인 → 있으면 팝업"""
         def work():
             try:
                 if not os.path.isdir(os.path.join(BASE_DIR, ".git")):
-                    self._zip_check()        # git 연결이 없으면 → 압축으로 확인·업데이트
+                    self._upd_note("업데이트 확인 안 됨: 이 폴더에 깃 연결이 없음 → 이 폴더에서 업데이트.bat 한 번 눌러 주세요")
                     return
                 try:
                     rc = self._git("fetch", "-q", "origin", "main")[0]
                 except FileNotFoundError:
-                    self._zip_check()        # git 프로그램이 없으면 → 압축으로 확인·업데이트
+                    self._upd_note("업데이트 확인 안 됨: git 프로그램을 못 찾음 (Git 설치 필요)")
                     return
                 except Exception as e:
                     self._upd_note(f"업데이트 확인 안 됨: {e}")
@@ -4159,15 +3744,10 @@ class ImageMacroApp:
                 if self.running and not getattr(self, "_recovering", False):
                     # 하던 계정은 끝까지 하고 멈춤 (중간에 끊으면 그 계정 게임 창이 남아 창이 3개 됨)
                     self._upd_pending = True
-                    self._upd_wait_start = time.time()
                     self.ui(lambda: self.status.set("업데이트: 지금 계정 끝나면 업데이트 (최대 10분)"))
                     end = time.time() + 600
                     while self.running and time.time() < end:
                         time.sleep(0.5)
-                        # 계정이 막혀서(20초 넘게 아무것도 못 누름) 안 끝나면 → 기다리지 말고 바로 업데이트
-                        if time.time() - getattr(self, "_last_fire_t", time.time()) > 20 \
-                                and time.time() - getattr(self, "_upd_wait_start", time.time()) > 20:
-                            break
                 if self.running:
                     self.stop_flag.set()
                     self.ui(lambda: self.status.set("업데이트: 지금 하던 것 멈추는 중..."))
@@ -4179,19 +3759,10 @@ class ImageMacroApp:
                     self._ensure_prev_closed()        # 하던 계정 게임 창은 끄고 (다시 켜면 다음 계정부터)
                 except Exception:
                     pass
-                if getattr(self, "_upd_zip", False):
-                    try:
-                        self._zip_apply()
-                    except Exception as e:
-                        self._upd_asked = None
-                        self.ui(lambda e=e: messagebox.showerror("매클 업데이트", f"업데이트 실패 (압축 받기): {e}"))
-                        return
-                    self._upd_zip = False
-                else:
-                    rc, out = self._git("reset", "-q", "--hard", "origin/main")
-                    if rc != 0:
-                        self.ui(lambda: messagebox.showerror("매클 업데이트", "업데이트 실패 (git). 업데이트.bat 으로 해 주세요."))
-                        return
+                rc, out = self._git("reset", "-q", "--hard", "origin/main")
+                if rc != 0:
+                    self.ui(lambda: messagebox.showerror("매클 업데이트", "업데이트 실패 (git). 업데이트.bat 으로 해 주세요."))
+                    return
                 try:
                     with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
                         f.write(time.strftime("%H:%M:%S ") + f"⬆ 업데이트 → {subj} · 다시 켬\n")
@@ -4308,10 +3879,9 @@ class ImageMacroApp:
                                 with mss.mss() as _sc:
                                     _ms = _sc.monitors[1:]
                                 def _topcenter_dist(w):
-                                    # 새 창은 모니터 왼쪽 아래에 둠 → 왼쪽 아래 구석에 가까운 창
                                     cx_ = (w[0] + w[2]) / 2
                                     m_ = min(_ms, key=lambda m: abs(m["left"] + m["width"] / 2 - cx_))
-                                    return abs(w[0] - m_["left"]) + abs(m_["top"] + m_["height"] - w[3])
+                                    return abs(m_["left"] + m_["width"] / 2 - cx_) + abs(w[1] - m_["top"]) * 2
                                 fresh = [min(plain, key=_topcenter_dist)]
                     if fresh:
                         pick = max(fresh, key=lambda w: (w[2] - w[0]) * (w[3] - w[1]))
@@ -4561,60 +4131,6 @@ class ImageMacroApp:
         except Exception:
             return False
 
-    def _is_receiver_hwnd(self, h):
-        """그 창이 통장(받는 캐릭터) 창인지 — 받는창위치.txt 자리(±25)에 있는 창"""
-        if not h or sys.platform != "win32":
-            return False
-        try:
-            pos = tuple(int(v) for v in open(os.path.join(BASE_DIR, "받는창위치.txt"),
-                                             encoding="utf-8").read().strip().split(","))[:2]
-            r = self._win_rect(h)
-            return bool(r) and abs(r[0] - pos[0]) <= 25 and abs(r[1] - pos[1]) <= 25
-        except Exception:
-            return False
-
-    def _keys_ok(self):
-        """키(ESC 등)를 보내기 전: 맨 앞 창이 통장 창이면 이번 계정 창을 앞으로 → 그래도 통장이면 키 안 보냄
-        (통장 창에 ESC가 가면 '게임 종료?' 창이 떠서 통장이 꺼질 뻔함)"""
-        if sys.platform != "win32":
-            return True
-        try:
-            u = ctypes.windll.user32
-            fg = u.GetAncestor(u.GetForegroundWindow(), 2)
-            if not self._is_receiver_hwnd(fg):
-                return True
-            for h in (getattr(self, "_new_client_hwnd", None), getattr(self, "_client_hwnd", None)):
-                if h and u.IsWindow(h) and not self._is_receiver_hwnd(h):
-                    u.SetForegroundWindow(h)
-                    time.sleep(0.25)
-                    if not self._is_receiver_hwnd(u.GetAncestor(u.GetForegroundWindow(), 2)):
-                        return True
-            rr = self._new_client_rect() if hasattr(self, "_new_client_rect") else None
-            if rr and not self._is_receiver_hwnd(self._root_at(int(rr[0] + (rr[2] - rr[0]) * 0.45), int(rr[1] + 20))):
-                # 이번 계정 창 제목줄 빈 곳을 눌러서 앞으로
-                self._click(int(rr[0] + (rr[2] - rr[0]) * 0.45), int(rr[1] + 20), 1)
-                time.sleep(0.25)
-                if not self._is_receiver_hwnd(u.GetAncestor(u.GetForegroundWindow(), 2)):
-                    return True
-            try:
-                with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                    f.write(time.strftime("%H:%M:%S ") + "🛡 통장 창이 맨 앞 → ESC 등 키를 안 보냄 (통장 종료창 방지)\n")
-            except Exception:
-                pass
-            return False
-        except Exception:
-            return True
-
-    def _root_at(self, x, y):
-        try:
-            import ctypes.wintypes as wt
-            u = ctypes.windll.user32
-            u.WindowFromPoint.restype = wt.HWND
-            h = u.WindowFromPoint(wt.POINT(int(x), int(y)))
-            return u.GetAncestor(h, 2) if h else None      # GA_ROOT
-        except Exception:
-            return None
-
     def _ensure_prev_closed(self):
         """지난 계정 게임 창(hwnd)이 안 꺼지고 남아 있으면 끄기 (창 3개 뜨는 것 방지)
         ESC(거래창·팝업 닫기) → 창 닫기 + 종료 확인 → 그래도 안 꺼지면 그 창 프로그램만 강제 종료"""
@@ -4626,11 +4142,6 @@ class ImageMacroApp:
             import ctypes.wintypes as wt
             u = ctypes.windll.user32
             if not u.IsWindow(h):
-                return
-            if self._is_receiver_hwnd(h):
-                self._client_hwnd = None
-                with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                    f.write(time.strftime("%H:%M:%S ") + "🛡 끄려던 창이 통장 창 자리 → 안 끔\n")
                 return
             path = os.path.join(BASE_DIR, "실행기록.txt")
 
@@ -4947,10 +4458,6 @@ class ImageMacroApp:
 
     def _run_step(self, s, templates, cfg, acc):
         t = s["type"]
-        if DIST and s.get("only_if") == "create" and getattr(self, "_create", False):
-            return "캐릭터 없음 → 건너뜀 (배포판은 Lv80 캐릭터만)"
-        if DIST and s.get("only_if") == "lv1" and not getattr(self, "_lv80", False):
-            return "Lv80 캐릭터가 아님 → 건너뜀 (배포판은 Lv80 캐릭터만)"
         if s.get("only_if") == "create" and not getattr(self, "_create", False):
             return True          # 캐릭터가 이미 있음 → 캐릭터 만들기 단계 건너뜀
         if s.get("detect_lv80") and getattr(self, "_create", False):
@@ -4966,15 +4473,12 @@ class ImageMacroApp:
             return True          # Lv80 계정 → Lv1 전용 단계 건너뜀
         if t == "hud_lv_check":
             # 게임 들어간 뒤 왼쪽 위 초상화의 레벨 숫자가 '80'인지 한 번 더 확인 (캐릭터 선택 화면 판단이 틀렸을 때 대비)
-            if getattr(self, "_lv80", False):
-                return True          # 이미 Lv80으로 앎 → 기다리지 않고 바로 다음
             if img_exists("규_HUD레벨80.png"):
                 _t = imread_gray(img_path("규_HUD레벨80.png"))
                 # 노트북은 게임 글자(UI)가 1.25배 → 레벨 숫자 그림도 키워서 찾음
                 _K = float(lap_info().get("k", LAP_K)) if LAPTOP and lap_info() else 1.0
                 if _K != 1.0:
                     _ts = [cv2.resize(_t, None, fx=_k, fy=_k, interpolation=cv2.INTER_LINEAR) for _k in (_K, _K * 0.97, _K * 1.03)]
-                    _ts.append(_t)       # 큰 글자 화면이어도 레벨 숫자는 그대로인 경우
                     _thr = 0.86
                 else:
                     _ts, _thr = [_t], 0.93
@@ -5006,15 +4510,10 @@ class ImageMacroApp:
             if img_exists("s2_lv80.png"):
                 _t80 = imread_gray(img_path("s2_lv80.png"))
                 _t1 = imread_gray(img_path("s2_lv1.png")) if img_exists("s2_lv1.png") else None
-                # 'Lv 80' 'Lv 1' 글자만 비교 (뒤의 직업 이름 '사신'은 빼서 마검사·기사 등 다른 직업도 알아봄)
-                if _t80 is not None and _t80.shape[1] > 60:
-                    _t80 = _t80[:, :54]
-                if _t1 is not None and _t1.shape[1] > 60:
-                    _t1 = _t1[:, :54]
-                _end = time.perf_counter() + 8
+                _end = time.perf_counter() + 6
                 while time.perf_counter() < _end and not self.stop_flag.is_set():
                     # 그림은 1280x720 창에서 딴 것 → 800x450 창(0.625배)에서도 찾음
-                    _ks = (1.0, 0.985, 1.015, 0.61, 0.625, 0.64, 0.67, 0.69, 0.71, 0.75, 0.78, 0.48, 0.5, 0.52, 0.55)
+                    _ks = (1.0, 0.985, 1.015, 0.61, 0.625, 0.64)
                     s80 = max(find_on_screen(_t80 if k == 1.0 else cv2.resize(_t80, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), 0.99)[2]
                               for k in _ks)
                     s1 = max(find_on_screen(_t1 if k == 1.0 else cv2.resize(_t1, None, fx=k, fy=k, interpolation=cv2.INTER_AREA), 0.99)[2]
@@ -5059,7 +4558,7 @@ class ImageMacroApp:
                 self._wait(2.0)                     # 창이 막 떴을 때 바로 누르지 않음
                 rc = self._new_client_rect()
                 if rc:
-                    self._res_skip = not res_wrong(rc[2] - rc[0])  # 이미 800x450 크기
+                    self._res_skip = rc[2] - rc[0] < 1000       # 이미 1280x720 크기
                 else:
                     self._res_skip = bool(getattr(self, "_small_res", False))
             if getattr(self, "_res_skip", False):
@@ -5278,7 +4777,7 @@ class ImageMacroApp:
                 if not rc:
                     time.sleep(0.5)
                     continue
-                if _hud is not None and find_best_for_window(_hud, 0.9, rc, None, strict=True)[0] is not None:
+                if _hud is not None and find_best_for_window(_hud, 0.95, rc, None, strict=True)[0] is not None:
                     # 게임 화면이 잠깐 보였다가 애니메이션이 시작될 수 있음 → 4초 동안 계속 보여야 끝
                     if not _seen_hud:
                         _seen_hud = time.perf_counter()
@@ -5290,14 +4789,14 @@ class ImageMacroApp:
                 if _n >= int(s.get("max_clicks", 8)):
                     time.sleep(0.5)
                     continue
-                # 내 캐릭터 위(게임 화면 한가운데)를 누름 → 애니메이션은 넘어가고 캐릭터는 안 움직임
-                self._click(int(rc[0] + CHAR_CENTER[0]), int(rc[1] + CHAR_CENTER[1]), 1)
+                self._click(int(rc[0] + (rc[2] - rc[0]) * s["rel"][0]),
+                            int(rc[1] + (rc[3] - rc[1]) * s["rel"][1]), 1)
                 _n += 1
                 self._wait(1.5)
             try:
                 with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
                     f.write(time.strftime("%H:%M:%S ") + f"입장 애니메이션 넘기기: {_n}번 클릭 → "
-                            + ("게임 화면 유지 확인" if _seen_hud else "시간 다 됨 (다음으로)") + "\n")
+                            + ("게임 화면 4초 유지 확인" if _seen_hud else "시간 다 됨 (다음으로)") + "\n")
             except Exception:
                 pass
             return True
@@ -5306,12 +4805,8 @@ class ImageMacroApp:
                 # 게임 창 기준 위치 (창이 어디에 떠도 같은 곳) — 창을 못 찾으면 원래 좌표
                 rc = self._new_client_rect()
                 if rc:
-                    if "애니메이션" in s.get("memo", ""):
-                        # 입장 애니메이션 넘기기 → 내 캐릭터 위(한가운데) → 캐릭터 안 움직임
-                        self._click(int(rc[0] + CHAR_CENTER[0]), int(rc[1] + CHAR_CENTER[1]), s.get("clicks", 1))
-                    else:
-                        self._click(int(rc[0] + (rc[2] - rc[0]) * s["rel"][0]),
-                                    int(rc[1] + (rc[3] - rc[1]) * s["rel"][1]), s.get("clicks", 1))
+                    self._click(int(rc[0] + (rc[2] - rc[0]) * s["rel"][0]),
+                                int(rc[1] + (rc[3] - rc[1]) * s["rel"][1]), s.get("clicks", 1))
                     return True
                 if not s.get("x") and not s.get("y"):
                     return True        # 게임 창을 못 찾음 + 대신 누를 좌표도 없음 → 그냥 넘어감 (화면 구석 클릭 방지)
@@ -5393,14 +4888,6 @@ class ImageMacroApp:
                 if "bluemask" not in extra:
                     extra["bluemask"] = _blue_text_mask(np.ascontiguousarray(extra["raw"][:, :, :3]))
                 gray, tpl = extra["bluemask"], _blue_text_mask(ctpl)
-        if sp.get("deep_blue") and len(frame) > 3:
-            # 진한 파란 이름(배포판 통장)만 뽑아서 비교
-            ctpl = load_color_tpl(sp.get("image", ""))
-            if ctpl is not None:
-                extra = frame[3]
-                if "deepmask" not in extra:
-                    extra["deepmask"] = _deep_blue_mask(np.ascontiguousarray(extra["raw"][:, :, :3]))
-                gray, tpl = extra["deepmask"], _deep_blue_mask(ctpl)
         H, W = gray.shape[:2]
         h, w = tpl.shape[:2]
         x0, y0, x1, y1 = 0, 0, W, H
@@ -5447,8 +4934,7 @@ class ImageMacroApp:
         res = cv2.matchTemplate(gray[y0:y1, x0:x1], tpl, cv2.TM_CCOEFF_NORMED)
         _, maxv, _, loc = cv2.minMaxLoc(res)
         if maxv < sp.get("threshold", 0.8) and EXTRA_SCALES and sp.get("image") in EXTRA_SCALE_IMAGES and not (
-                sp.get("tint") or sp.get("min_bright") or sp.get("color") or sp.get("blue_text") or sp.get("deep_blue")
-                or sp.get("win") == "B"):
+                sp.get("tint") or sp.get("min_bright") or sp.get("color") or sp.get("blue_text") or sp.get("win") == "B"):
             # 노트북용: 크게 나온 화면(메뉴판 등) → 1.25배 그림으로 다시 (위치가 달라지니 '찾는 부분' 제한 없이)
             fx0, fy0, fx1, fy1 = 0, 0, W, H
             if sp.get("pos") and sp.get("radius", 0) > 0:
@@ -5591,7 +5077,7 @@ class ImageMacroApp:
                     tries[i] += 1
                     if cx is not None:
                         self._click(int(cx), int(cy), r["clicks"])
-                    if r.get("hold_key") and self._keys_ok():
+                    if r.get("hold_key"):
                         keys = parse_key_combo(r["hold_key"])
                         for k in keys:
                             self.kb.press(k)
@@ -5632,46 +5118,14 @@ class ImageMacroApp:
             if not rc:
                 return None, None, 0.0
             return find_best_for_window(t, thr_, (rc[0] - 5, rc[1] - 5, rc[2] + 5, rc[3] + 5), None, strict=True)
-        placed = not s.get("fix_res")
-        last_place = 0.0
-        place_tries = 0
         while not self.stop_flag.is_set():
             if self._corner():
                 return True
             too_big = None
-            if not placed and place_tries < 3 and time.perf_counter() - last_place > 2.0:
-                # '화면을 터치해 주세요' 누르기 전에: 새 창을 먼저 (해상도 맞추고) 왼쪽 아래 자리로
-                last_place = time.perf_counter()
-                place_tries += 1
-                rc0 = self._new_client_rect()
-                if rc0 and s.get("fix_res") and not fixed_res and DIST:
-                    # 배포판: 새 창은 크기와 상관없이 무조건 해상도 800x450으로 한 번 맞춤
-                    fixed_res = True
-                    def _lg1(m):
-                        try:
-                            with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                                f.write(time.strftime("%H:%M:%S ") + m + "\n")
-                        except Exception:
-                            pass
-                    _lg1(f"새 게임 창 → 해상도 800x450으로 맞추기 (지금 창 가로 {rc0[2] - rc0[0]})")
-                    self._ensure_1280(_lg1, force=True)
-                    self._close_res_panel()
-                    rc0 = self._new_client_rect()
-                if rc0 and not res_wrong(rc0[2] - rc0[0]):
-                    def _lg0(m):
-                        try:
-                            with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                                f.write(time.strftime("%H:%M:%S ") + m + "\n")
-                        except Exception:
-                            pass
-                    placed = bool(self._place_new_client(_lg0)) or placed
-                    if placed:
-                        self._wait(0.8)
-                        continue
             if s.get("max_width"):
                 # 새 게임 창이 800x450보다 큼(해상도가 다른 계정) → 해상도를 800x450으로 바꿔 보고, 그래도 크면 에러
                 rc_ = self._new_client_rect()
-                if rc_ and (rc_[2] - rc_[0] > min(int(s["max_width"]), RES_FIX_W) or rc_[2] - rc_[0] < RES_MIN_W):
+                if rc_ and rc_[2] - rc_[0] > s["max_width"]:
                     if s.get("fix_res") and not fixed_res:
                         fixed_res = True
                         def _lg(m):
@@ -5680,15 +5134,13 @@ class ImageMacroApp:
                                     f.write(time.strftime("%H:%M:%S ") + m + "\n")
                             except Exception:
                                 pass
-                        _lg(f"게임 창 크기가 800x450이 아님 (가로 {rc_[2] - rc_[0]}) → 800x450으로 바꾸기")
+                        _lg(f"게임 창이 큼 (가로 {rc_[2] - rc_[0]}) → 800x450으로 바꾸기")
                         self._ensure_1280(_lg)
                         self._close_res_panel()
-                        placed = bool(self._place_new_client(_lg)) or placed
+                        self._place_new_client(_lg)
                         deadline = time.perf_counter() + s.get("timeout", 20)
                         continue
-                    if rc_[2] - rc_[0] > s["max_width"]:
-                        too_big = rc_          # 아주 큼(1280 등) → 해상도 실패로 봄 / 조금 큰 건 그대로 진행
-            touch_retry = False
+                    too_big = rc_
             oks = [] if too_big else [ok_tpl] + [templates.get(n) if templates.get(n) is not None else
                               (imread_gray(img_path(n)) if img_exists(n) else None) for n in s.get("ok_more", [])]
             for kk, base in [(kk, b) for b in oks if b is not None for kk in (s.get("ok_scales") or [1.0])]:
@@ -5701,50 +5153,9 @@ class ImageMacroApp:
                         if ox2 is None:
                             continue                 # 잠깐 뒤 사라짐 → 다시 확인
                         self._activate_new_client()
-                        # 터치가 안 먹으면(창 활성화에 먹힘 등) '화면을 터치해 주세요'가 사라질 때까지 다시 누름
-                        # (사라졌는지는 화면 전체에서 확인 — 창 위치가 바뀌어 창 안 찾기가 빗나가도 속지 않게)
-                        def _still():
-                            if fos(ot, thr)[0] is not None:
-                                return True
-                            return find_on_screen(ot, max(thr, 0.75))[0] is not None
-                        gone = False
-                        for _tt in range(6):
-                            self._click(ox2, oy2, 1)      # 찾은 그 자리 클릭 (화면 터치)
-                            try:
-                                with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                                    f.write(time.strftime("%H:%M:%S ") + f"화면 터치 {_tt + 1}번째 ({ox2}, {oy2})\n")
-                            except Exception:
-                                pass
-                            for _w in range(8):
-                                if not self._wait(0.5):
-                                    return True
-                                if not _still():
-                                    gone = True
-                                    break
-                            if gone:
-                                break
-                            p3 = fos(ot, thr)
-                            if p3[0] is None:
-                                p3 = find_on_screen(ot, max(thr, 0.75))
-                            if p3[0] is not None:
-                                ox2, oy2 = p3[0], p3[1]
-                            self._activate_new_client()
-                        if not gone:
-                            touch_retry = True   # 아직 '화면을 터치해 주세요' → 넘어가지 말고 처음부터 다시 확인
-                            break
-                        self._wait(1.5)          # 터치 뒤 캐릭터 선택 화면이 다 뜰 때까지 잠깐 (노트북처럼 천천히)
+                        self._click(ox2, oy2, 1)      # 찾은 그 자리 클릭 (화면 터치)
+                        self._wait(0.5)
                     return True
-            if touch_retry:
-                if time.perf_counter() > deadline:
-                    try:
-                        with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                            f.write(time.strftime("%H:%M:%S ") + "⛔ '화면을 터치해 주세요'를 계속 눌러도 안 넘어감 → 이 게임 창 닫고 다음 계정\n")
-                    except Exception:
-                        pass
-                    if s.get("close_client"):
-                        self._close_new_client()
-                    return "retry"
-                continue
             x = ey = None
             k, best = 1.0, -1.0
             if too_big:
@@ -5880,8 +5291,8 @@ class ImageMacroApp:
             u.SetWindowPos(h, 0, int(x), int(y), 0, 0, 0x0001 | 0x0004)   # NOSIZE | NOZORDER
             time.sleep(0.4)
             r = self._win_rect(h)
-            if r and abs(r[0] - x) <= 30 and abs(r[1] - y) <= 30:
-                return True             # 창 테두리 그림자 등으로 몇 칸 어긋나는 건 OK
+            if r and abs(r[0] - x) <= 12 and abs(r[1] - y) <= 12:
+                return True
             if r:                                                 # 끌어서 옮기기
                 sx, sy = int(r[0] + (r[2] - r[0]) * 0.45), int(r[1] + 18)
                 self.ms.position = (sx, sy)
@@ -5894,36 +5305,10 @@ class ImageMacroApp:
                 self.ms.release(mouse.Button.left)
                 time.sleep(0.4)
                 r = self._win_rect(h)
-                return bool(r) and abs(r[0] - x) <= 30 and abs(r[1] - y) <= 30
+                return bool(r) and abs(r[0] - x) <= 15 and abs(r[1] - y) <= 15
         except Exception:
             pass
         return False
-
-    def _game_monitor(self, mons, recv_h=None):
-        """게임을 돌릴 모니터: [화면세팅]에서 정한 모니터 → 통장(받는 캐릭터) 창이 있는 모니터 (없으면 None)"""
-        if not recv_h:
-            try:
-                v = open(os.path.join(BASE_DIR, "게임모니터.txt"), encoding="utf-8").read().strip().split(",")
-                gx, gy = int(v[0]) + 10, int(v[1]) + 10
-                m = next((m for m in mons if m["left"] <= gx < m["left"] + m["width"]
-                          and m["top"] <= gy < m["top"] + m["height"]), None)
-                if m:
-                    return m
-            except Exception:
-                pass
-        try:
-            pt = None
-            if recv_h:
-                r = self._win_rect(recv_h)
-                if r:
-                    pt = ((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)
-            if pt is None:
-                v = open(os.path.join(BASE_DIR, "받는창위치.txt"), encoding="utf-8").read().strip().split(",")
-                pt = (int(v[0]) + 200, int(v[1]) + 100)
-            return next((m for m in mons if m["left"] <= pt[0] < m["left"] + m["width"]
-                         and m["top"] <= pt[1] < m["top"] + m["height"]), None)
-        except Exception:
-            return None
 
     def layout_setup(self):
         """[화면 세팅] 받는 캐릭터 창 → 왼쪽 위, 본캐('악몽') 창 → 오른쪽 아래, 접속기 → 오른쪽 위,
@@ -5953,7 +5338,8 @@ class ImageMacroApp:
                     mons = sc.monitors[1:]
                 prim = next((m for m in mons if m["left"] <= 0 < m["left"] + m["width"]
                              and m["top"] <= 0 < m["top"] + m["height"]), mons[0])
-
+                ml, mt, mw, mh = prim["left"], prim["top"], prim["width"], prim["height"]
+                wb = self._work_bottom(ml + mw // 2, mt + mh // 2) or (mt + mh - 48)
                 def _gamelike(h):
                     r = self._win_rect(h)        # 게임 창은 가로가 더 김 (접속기는 세로로 김)
                     return bool(r) and (r[2] - r[0]) > (r[3] - r[1]) and (r[2] - r[0]) >= 600
@@ -5967,25 +5353,12 @@ class ImageMacroApp:
                     recvs.sort(key=lambda h: (self._win_rect(h) or (9999, 9999))[0] + (self._win_rect(h) or (9999, 9999))[1])
                 todo = [("받는 캐릭터", recvs[0])] if recvs else []
                 todo += [("본캐", h) for h in mains[:1]]
-                # 모니터가 여러 개면 → 통장 창이 있는 모니터에 세팅 (없으면 주 모니터)
-                gm = (self._game_monitor(mons, recvs[0]) if recvs else None) or prim
-                ml, mt, mw, mh = gm["left"], gm["top"], gm["width"], gm["height"]
-                wb = self._work_bottom(ml + mw // 2, mt + mh // 2) or (mt + mh - 48)
-                try:
-                    # 이 모니터를 기억 → 새 게임 창도 항상 이 모니터로 옮김
-                    with open(os.path.join(BASE_DIR, "게임모니터.txt"), "w", encoding="utf-8") as f:
-                        f.write(f"{ml},{mt},{mw},{mh}")
-                except Exception:
-                    pass
-                if len(mons) > 1:
-                    L(f"모니터 {len(mons)}개 → 통장 창이 있는 모니터({mw}x{mh})에 세팅" if gm is not prim
-                      else f"모니터 {len(mons)}개 → 주 모니터({mw}x{mh})에 세팅 (다른 모니터에서 하려면 통장 창을 그 모니터로 옮기고 다시)")
                 # 1) 해상도 800x450
                 for nm, h in todo:
                     if self.stop_flag.is_set():
                         break
                     r = self._win_rect(h)
-                    if r and (r[2] - r[0] >= RES_FIX_W or r[2] - r[0] < 700):
+                    if r and r[2] - r[0] >= 1000:
                         L(f"{nm} 창이 큼 (가로 {r[2] - r[0]}) → 800x450으로 바꿈")
                         u.ShowWindow(h, 9)
                         try:
@@ -6032,7 +5405,7 @@ class ImageMacroApp:
                 else:
                     L("⚠ 접속기를 못 찾았어요 → 접속기를 켜고 로그인 화면(ID·PW 칸)이 보이게 해주세요")
                 L("새 게임 창은 실행(F10)하면 매크로가 " +
-                  "왼쪽 아래 (겹치면 안 겹치는 자리)" +
+                  ("왼쪽 아래" if globals().get("SHARE") or getattr(self, "_pc_mode", "") == "노트북용" else "위쪽 가운데") +
                   "로 옮겨요")
             except Exception as e:
                 L(f"❌ 화면 세팅 오류: {e}")
@@ -6053,7 +5426,7 @@ class ImageMacroApp:
             self.ui(show)
         threading.Thread(target=work, daemon=True).start()
 
-    def _ensure_1280(self, log=None, force=False):
+    def _ensure_1280(self, log=None):
         """새 게임 창이 1280x720보다 크면 직접 해상도를 바꿈:
         (판이 열려 있으면 바로) ≡ → 게임 해상도 → 1280x720 → 3초 → 저장 → 판 닫힐 때까지 확인"""
         def L(m):
@@ -6075,22 +5448,13 @@ class ImageMacroApp:
                     x, y, _ = find_best_for_window(t, 0.72, rect, None, strict=True)
                 else:
                     x, y, _ = find_on_screen(t, thr)
-                    if x is None:
-                        # 창 크기에 따라 설정판 글자 크기가 다를 수 있음 → 여러 크기로
-                        for _k in (0.8, 1.1, 1.25, 0.9):
-                            x, y, _ = find_on_screen(cv2.resize(t, None, fx=_k, fy=_k), thr)
-                            if x is not None:
-                                break
                 if x is not None:
                     return x, y
                 time.sleep(0.3)
             return None
-        for attempt in range(3):
+        for attempt in range(2):
             rc = self._new_client_rect()
-            if not rc:
-                L("해상도 바꾸기: 새 게임 창을 못 찾음")
-                return False
-            if not res_wrong(rc[2] - rc[0]) and not (force and attempt == 0):
+            if not rc or rc[2] - rc[0] < 1000:
                 return True
             if find_on_screen(T["cancel"], 0.9)[0] is None:          # 판이 닫혀 있으면 ≡부터
                 L(f"해상도 바꾸기 {attempt + 1}번째: ≡ → 게임 해상도")
@@ -6098,19 +5462,14 @@ class ImageMacroApp:
                 time.sleep(0.5)
                 p = wait_find(T["menu"], rect=(rc[0] - 10, rc[1] - 10, rc[2] + 10, rc[3] + 10))
                 if not p:
-                    L("  → 제목줄 ≡ 를 못 찾음 (다시)")
                     continue
                 self._click(*p, 1)
                 p = wait_find(T["res"])
                 if not p:
-                    L("  → '게임 해상도' 메뉴를 못 찾음 (다시)")
-                    self._close_res_panel()
                     continue
                 self._click(*p, 1)
             p = wait_find(T["r1280"])
             if not p:
-                L("  → '800x450' 칸을 못 찾음 (다시)")
-                self._close_res_panel()
                 continue
             self._click(*p, 1)
             L("800x450 선택 → 3초 뒤 저장 (저장이 없으면 그냥 넘어감)")
@@ -6123,15 +5482,11 @@ class ImageMacroApp:
             while time.perf_counter() < end and find_on_screen(T["cancel"], 0.9)[0] is not None:
                 time.sleep(0.3)
             time.sleep(2.0)                                           # 창 크기 바뀔 시간
-            rc = self._new_client_rect()
-            if rc and not res_wrong(rc[2] - rc[0]):
-                L(f"  → 해상도 800x450 됨 (창 가로 {rc[2] - rc[0]})")
-                return True
         rc = self._new_client_rect()
-        return bool(rc) and not res_wrong(rc[2] - rc[0])
+        return bool(rc) and rc[2] - rc[0] < 1000
 
     def _place_new_client(self, log=None):
-        """해상도 800x450으로 줄어든 새 게임 창을 '그 모니터 왼쪽 아래'로 옮김 (겹치면 안 겹치는 다른 자리)
+        """해상도 800x450으로 줄어든 새 게임 창을 '그 모니터 위쪽 가운데'로 옮김
         (사용자가 손으로 하던 것처럼 제목줄을 잡고 끌어서 옮김)"""
         log = log or (lambda m: None)
         try:
@@ -6158,32 +5513,20 @@ class ImageMacroApp:
         except Exception:
             return False
         cx, cy = (L + R) / 2, (T + B) / 2
-        # 통장 창이 있는 모니터로 (모니터 여러 개일 때 새 창이 다른 모니터에 떠도)
-        mon = self._game_monitor(mons) if len(mons) > 1 else None
-        if mon is None and len(mons) > 1:
-            # 기억한 모니터가 없으면 → 다른 리니지M 창(통장)이 있는 모니터
-            for o in self._other_lineage_rects():
-                ox, oy = (o[0] + o[2]) / 2, (o[1] + o[3]) / 2
-                mon = next((m for m in mons if m["left"] <= ox < m["left"] + m["width"]
-                            and m["top"] <= oy < m["top"] + m["height"]), None)
-                if mon:
-                    break
-        if mon is not None and len(mons) > 1 and not (mon["left"] <= cx < mon["left"] + mon["width"]
-                                                      and mon["top"] <= cy < mon["top"] + mon["height"]):
-            log(f"창 옮기기: 새 창이 다른 모니터에 뜸 → 게임 모니터({mon['width']}x{mon['height']})로")
-        if mon is None:
-            mon = next((m for m in mons if m["left"] <= cx < m["left"] + m["width"]
-                        and m["top"] <= cy < m["top"] + m["height"]), None)
+        mon = next((m for m in mons if m["left"] <= cx < m["left"] + m["width"]
+                    and m["top"] <= cy < m["top"] + m["height"]), None)
         if mon is None:
             mon = min(mons, key=lambda m: (m["left"] + m["width"] / 2 - cx) ** 2 + (m["top"] + m["height"] / 2 - cy) ** 2)
         H = B - T
         # 창 테두리 그림자·살짝 걸치는 정도(30칸)는 겹친 걸로 안 봄 → 지금 집(큰 모니터) 배치는 그대로
-        if True:      # 데스크탑·노트북 모두: 다른 리니지M 창·접속기와 안 겹치게
+        if getattr(self, "_pc_mode", "데스크탑용") == "노트북용":
             _obs = self._other_lineage_rects()
             _lr = self._launcher_rect()
             if _lr:
                 _obs.append(_lr)          # 접속기도 피함 (접속기가 항상 맨 위라 게임 창을 가림)
             others = [(o[0] + 30, o[1] + 30, o[2] - 30, o[3] - 30) for o in _obs]
+        else:
+            others = []          # 데스크탑용: 예전처럼 항상 위쪽 가운데
 
         def ov(x, y):
             return sum(max(0, min(x + W, o[2]) - max(x, o[0])) * max(0, min(y + H, o[3]) - max(y, o[1]))
@@ -6196,18 +5539,15 @@ class ImageMacroApp:
         cands = [("위쪽 가운데", ml + (mw - W) // 2, mt), ("위쪽 오른쪽", ml + mw - W, mt),
                  ("위쪽 왼쪽", ml, mt), ("아래쪽 가운데", ml + (mw - W) // 2, by),
                  ("아래쪽 오른쪽", ml + mw - W, by), ("아래쪽 왼쪽", ml, by)]
-        # 왼쪽 아래가 1순위 (겹치면 그때만 다른 자리) — 데스크탑도 같음
-        cands.sort(key=lambda c: c[0] != "아래쪽 왼쪽")
-        if DIST:
-            # 배포판: 게임 모니터 왼쪽 아래로 고정 (다른 창과 겹쳐도 그 자리)
-            cands = cands[:1]
-            others = []
+        if getattr(self, "_pc_mode", "데스크탑용") == "노트북용":
+            # 노트북: 왼쪽 아래가 1순위 (겹치면 그때만 다른 자리)
+            cands.sort(key=lambda c: c[0] != "아래쪽 왼쪽")
         # 다른 리니지M 창(ewfw·본캐)과 안 겹치는 자리 중 첫 번째 (화면이 작은 노트북용) / 다 겹치면 제일 덜 겹치는 곳
         free = [c for c in cands if ov(c[1], c[2]) == 0]
         where, tx, ty = free[0] if free else min(cands, key=lambda c: ov(c[1], c[2]))
         if others and not free:
             log("창 옮기기: 화면이 작아서 어디로 가도 다른 리니지M 창과 겹침 → 제일 덜 겹치는 곳으로")
-        if abs(L - tx) <= 30 and abs(T - ty) <= 30:
+        if abs(L - tx) <= 15 and abs(T - ty) <= 15:
             log(f"창 옮기기: 이미 {where}에 있음")
             return True
         # 1) Windows 명령으로 바로 옮기기 (끌기보다 확실함)
@@ -6221,7 +5561,7 @@ class ImageMacroApp:
                                                       0x0001 | 0x0004)      # NOSIZE | NOZORDER
                     time.sleep(0.6)
                     rc2 = self._new_client_rect()
-                    if rc2 and abs(rc2[0] - tx) <= 30 and abs(rc2[1] - ty) <= 30:
+                    if rc2 and abs(rc2[0] - tx) <= 20 and abs(rc2[1] - ty) <= 20:
                         log(f"창 옮기기: {where}로 옮김 ({rc2[0]},{rc2[1]})")
                         return True
                     if rc2:
@@ -6246,7 +5586,7 @@ class ImageMacroApp:
             if not rc2:
                 break
             L, T, R, B = rc2
-            if abs(L - tx) <= 30 and abs(T - ty) <= 30:
+            if abs(L - tx) <= 20 and abs(T - ty) <= 20:
                 log(f"창 옮기기: {where}로 옮김 ({L},{T})")
                 return True
         log("창 옮기기: 다 못 옮김 → 그대로 진행")
@@ -6336,10 +5676,6 @@ class ImageMacroApp:
         self._new_client_hwnd = None
         rect = self._new_client_rect()
         h = getattr(self, "_new_client_hwnd", None)
-        if h and self._is_receiver_hwnd(h):
-            self._srv_log("🛡 끄려던 창이 통장 창 자리 → 안 끔")
-            self._new_client_hwnd = None
-            return False
         if rect and h and sys.platform == "win32" and self._is_hung(h):
             self._srv_log("🧹 이번 계정 창이 '응답 없음' → 강제 종료")
             self._kill_hwnd(h)
@@ -6420,15 +5756,6 @@ class ImageMacroApp:
             threading.Thread(target=self._recover_server, daemon=True).start()
 
     # ================= 서버 리부트(접속 끊김) 자동 복구 =================
-    def _tele_on(self):
-        """통장 있는 지저성 마을로 지도 이동 (PC만, 지저성이동.txt 에 '끔'이면 안 함)"""
-        if LAPTOP and not big_tele_ready():
-            return False
-        try:
-            return open(os.path.join(BASE_DIR, "지저성이동.txt"), encoding="utf-8").read().strip() != "끔"
-        except Exception:
-            return True
-
     def _srv_log(self, m):
         try:
             with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
@@ -6740,7 +6067,6 @@ class ImageMacroApp:
             last[-1]["snap_before"] = True
         steps = [x for x in steps if not (x.get("type") == "sleep" and "애니메이션" in x.get("memo", ""))]
         run = lap_transform_steps(steps) if LAPTOP and lap_info() else steps
-        run = dist_name_steps(dist_drop_steps(run))
         templates = {}
         for st in run:
             for _, fn, _ in step_images(st):
@@ -6818,562 +6144,6 @@ class ImageMacroApp:
                 return False
         self._srv_log("⚠ 받는 캐릭터를 8번 켜 봤지만 실패 → 그래도 계속")
         return False
-
-    # ================= 배포판: 처음 설정 =================
-    def _snip(self, guide):
-        """화면을 찍어 보여 주고, 마우스로 드래그한 부분을 잘라서 돌려줌 (취소하면 None)"""
-        import base64
-        wins = [w for w in (self.root, getattr(self, "_setup_win", None)) if w is not None]
-        for w in wins:
-            try:
-                w.withdraw()
-            except Exception:
-                pass
-        time.sleep(0.5)
-        with mss.mss() as sc:
-            mon = sc.monitors[0]
-            shot = cv2.cvtColor(np.array(sc.grab(mon)), cv2.COLOR_BGRA2BGR)
-        res = {"box": None}
-        top = tk.Toplevel(self.root)
-        top.overrideredirect(True)
-        top.geometry(f"{mon['width']}x{mon['height']}+{mon['left']}+{mon['top']}")
-        top.attributes("-topmost", True)
-        cv = tk.Canvas(top, width=mon["width"], height=mon["height"], highlightthickness=0, cursor="cross")
-        cv.pack()
-        cur = {"shot": shot}
-
-        def show(sh):
-            ph = tk.PhotoImage(data=base64.b64encode(cv2.imencode(".png", sh)[1].tobytes()))
-            cv.delete("all")
-            cv.create_image(0, 0, image=ph, anchor="nw")
-            cv.image = ph
-            cv.create_rectangle(0, 0, mon["width"], 34, fill="#222", outline="")
-            cv.create_text(12, 17, anchor="w", fill="#ffeaa7", font=("맑은 고딕", 13, "bold"),
-                           text=guide + "   (마우스로 드래그 · 글자가 가려져 있으면 스페이스바 = 다시 찍기 · 취소 ESC)")
-        show(shot)
-
-        def retake(_e=None):
-            # 공지 글자 등이 덮고 있을 때: 잠깐 숨겼다가 화면을 다시 찍음
-            top.withdraw()
-            top.update()
-            time.sleep(0.35)
-            with mss.mss() as sc2:
-                cur["shot"] = cv2.cvtColor(np.array(sc2.grab(mon)), cv2.COLOR_BGRA2BGR)
-            top.deiconify()
-            top.attributes("-topmost", True)
-            show(cur["shot"])
-            top.focus_force()
-        top.bind("<space>", retake)
-        st = {}
-
-        def down(e):
-            st["x0"], st["y0"] = e.x, e.y
-            st["r"] = cv.create_rectangle(e.x, e.y, e.x, e.y, outline="#ff3b30", width=2)
-
-        def move(e):
-            if "r" in st:
-                cv.coords(st["r"], st["x0"], st["y0"], e.x, e.y)
-
-        def up(e):
-            if "x0" not in st:
-                return
-            x0, x1 = sorted((st["x0"], e.x))
-            y0, y1 = sorted((st["y0"], e.y))
-            if x1 - x0 >= 8 and y1 - y0 >= 6:
-                res["box"] = (x0, y0, x1, y1)
-                top.destroy()
-        cv.bind("<ButtonPress-1>", down)
-        cv.bind("<B1-Motion>", move)
-        cv.bind("<ButtonRelease-1>", up)
-        top.bind("<Escape>", lambda e: top.destroy())
-        top.focus_force()
-        self.root.wait_window(top)
-        for w in wins:
-            try:
-                w.deiconify()
-            except Exception:
-                pass
-        if not res["box"]:
-            return None
-        x0, y0, x1, y1 = res["box"]
-        return cur["shot"][y0:y1, x0:x1].copy()
-
-    @staticmethod
-    def _tight_text(img):
-        """드래그한 부분에서 글자(밝은 부분)만 남기게 테두리를 2픽셀 여유로 자동으로 줄임"""
-        try:
-            hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-            v = hsv[..., 2]
-            thr = max(150, int(np.percentile(v, 93)))
-            m = ((v >= thr) & (hsv[..., 1] <= 150)).astype(np.uint8)   # 글자는 흰색·하늘색 (풀숲 같은 진한 색 빼기)
-            # 진한 파란 이름(혈맹원 등)도 글자로 봄
-            mb = ((hsv[..., 0] >= 95) & (hsv[..., 0] <= 125) & (hsv[..., 1] >= 120) & (v >= 140)).astype(np.uint8)
-            if int(mb.sum()) >= 12 and int(mb.sum()) > int(m.sum()):
-                m = mb
-            # 글자는 가운데쪽에 모여 있음 → 가운데 가로줄과 겹치는 덩어리만 남김 (가장자리 배경 밝은 점 빼기)
-            n, lab, stats, _c = cv2.connectedComponentsWithStats(m, 8)
-            keep = np.zeros_like(m)
-            cy = img.shape[0] / 2
-            for k in range(1, n):
-                x, y, ww, hh, area = stats[k]
-                if area >= 2 and y <= cy + img.shape[0] * 0.25 and y + hh >= cy - img.shape[0] * 0.25:
-                    keep[lab == k] = 1
-            ys, xs = np.where(keep > 0)
-            if len(xs) < 6:
-                return img
-            x0, x1 = max(0, xs.min() - 2), min(img.shape[1], xs.max() + 3)
-            y0, y1 = max(0, ys.min() - 2), min(img.shape[0], ys.max() + 3)
-            if x1 - x0 < 8 or y1 - y0 < 6:
-                return img
-            return img[y0:y1, x0:x1].copy()
-        except Exception:
-            return img
-
-    def _save_user_imgs(self, img, names):
-        os.makedirs(USER_IMG_DIR, exist_ok=True)
-        for n in names:
-            cv2.imencode(".png", img)[1].tofile(os.path.join(USER_IMG_DIR, n))
-        _CTPL.clear()
-
-    def _acc_manager(self):
-        """계정 관리: 아이디·비번 칸에 넣고 [추가] / 목록에서 골라 [삭제] / 여러 개 붙여넣기"""
-        par = getattr(self, "_setup_win", None) or self.root
-        w = tk.Toplevel(par)
-        w.title("계정 관리")
-        w.attributes("-topmost", True)
-        f = ttk.Frame(w, padding=10)
-        f.pack(fill="both", expand=True)
-        top = ttk.Frame(f)
-        top.pack(fill="x")
-        ttk.Label(top, text="아이디").pack(side="left")
-        e_id = ttk.Entry(top, width=18)
-        e_id.pack(side="left", padx=(4, 10))
-        ttk.Label(top, text="비밀번호").pack(side="left")
-        e_pw = ttk.Entry(top, width=18)
-        e_pw.pack(side="left", padx=4)
-        info = ttk.Label(f, text="", foreground="#0b5394")
-        cols = ("no", "id", "pw", "lv", "last")
-        tv = ttk.Treeview(f, columns=cols, show="headings", height=16, selectmode="extended")
-        for c, t, wd in zip(cols, ("#", "아이디", "비밀번호", "레벨", "마지막 접속·결과"), (40, 130, 110, 50, 260)):
-            tv.heading(c, text=t)
-            tv.column(c, width=wd, anchor="w")
-
-        def load():
-            tv.delete(*tv.get_children())
-            head, body = acc_table_load()
-            _ok, _why, ent = perm_info() if DIST else (True, "", {"계정수": 9999})
-            lim = int(ent.get("계정수", 50)) if _ok else 0
-            for i, r in enumerate(body, 1):
-                last = (r[6] or "") + ("  " + r[4] if r[4] else "")
-                tag = ("over",) if DIST and i > lim else ()
-                tv.insert("", "end", iid=r[1], values=(i, r[1], r[2], r[5], last), tags=tag)
-            tv.tag_configure("over", foreground="#b2bec3")
-            info.configure(text=f"계정 {len(body)}개" + (f" · 허가 {lim}개까지 (회색 줄은 안 돌림)" if DIST else ""))
-
-        def add(_e=None):
-            i, pw = e_id.get().strip(), e_pw.get().strip()
-            if not i or not pw:
-                messagebox.showinfo("계정 관리", "아이디와 비밀번호를 둘 다 넣어 주세요", parent=w)
-                return
-            head, body = acc_table_load()
-            for r in body:
-                if r[1] == i:
-                    r[2] = pw
-                    break
-            else:
-                body.append(["", i, pw] + [""] * (len(head) - 3))
-            acc_table_save(head, body)
-            e_id.delete(0, "end")
-            e_pw.delete(0, "end")
-            e_id.focus_set()
-            load()
-            self._refresh_setup()
-
-        def delete():
-            sel = set(tv.selection())
-            if not sel:
-                return
-            if not messagebox.askyesno("계정 관리", f"고른 계정 {len(sel)}개를 지울까요?", parent=w):
-                return
-            head, body = acc_table_load()
-            acc_table_save(head, [r for r in body if r[1] not in sel])
-            load()
-            self._refresh_setup()
-
-        def from_file():
-            from tkinter import filedialog
-            fp = filedialog.askopenfilename(parent=w, title="계정 파일 (메모장 txt / 엑셀에서 저장한 csv)",
-                                            filetypes=[("텍스트·CSV", "*.txt *.csv"), ("모든 파일", "*.*")])
-            if not fp:
-                return
-            txt = ""
-            for enc in ("utf-8-sig", "cp949"):
-                try:
-                    txt = open(fp, encoding=enc).read()
-                    break
-                except Exception:
-                    continue
-            self._add_accounts_text(txt, w)
-            load()
-
-        ttk.Button(top, text="추가 (Enter)", command=add).pack(side="left", padx=6)
-        e_pw.bind("<Return>", add)
-        e_id.bind("<Return>", lambda e: e_pw.focus_set())
-        tv.pack(fill="both", expand=True, pady=6)
-        info.pack(anchor="w")
-        bot = ttk.Frame(f)
-        bot.pack(fill="x", pady=(6, 0))
-        form = os.path.join(BASE_DIR, "계정목록.csv")
-
-        def open_form():
-            if not os.path.exists(form):
-                with open(form, "w", encoding="utf-8-sig", newline="") as ff:
-                    ff.write("아이디,비밀번호\n")
-            try:
-                os.startfile(form)          # 엑셀(또는 메모장)로 열림
-            except Exception as e:
-                messagebox.showinfo("양식", f"이 파일을 열어 적어 주세요:\n{form}\n({e})", parent=w)
-
-        def load_form():
-            if not os.path.exists(form):
-                messagebox.showinfo("양식", "먼저 [① 엑셀 양식 열기]로 양식을 만들고 적어 주세요.", parent=w)
-                return
-            txt = ""
-            for enc in ("utf-8-sig", "cp949"):
-                try:
-                    txt = open(form, encoding=enc).read()
-                    break
-                except Exception:
-                    continue
-            self._add_accounts_text(txt, w)
-            load()
-        fb = ttk.LabelFrame(f, text=" 여러 개 한꺼번에 (엑셀 양식) ", padding=6)
-        fb.pack(fill="x", pady=(8, 0))
-        ttk.Label(fb, text="① 양식을 열어 A열=아이디, B열=비밀번호 로 적고 저장(Ctrl+S) → 엑셀 닫기 → ② 불러오기",
-                  foreground="#0b5394").pack(anchor="w")
-        fbb = ttk.Frame(fb)
-        fbb.pack(anchor="w", pady=(4, 0))
-        ttk.Button(fbb, text="① 엑셀 양식 열기", command=open_form).pack(side="left")
-        ttk.Button(fbb, text="② 양식 불러오기", command=load_form).pack(side="left", padx=6)
-        ttk.Button(bot, text="고른 계정 삭제", command=delete).pack(side="left")
-        ttk.Button(bot, text="여러 개 붙여넣기", command=lambda: (self._paste_accounts(), w.after(500, load))).pack(side="left", padx=6)
-        ttk.Button(bot, text="파일에서 불러오기", command=from_file).pack(side="left")
-        ttk.Label(f, text="※ 위에서부터 순서대로 돌립니다. 비번이 틀린 계정은 다음 날부터 자동으로 건너뜁니다.",
-                  foreground="#666").pack(anchor="w", pady=(6, 0))
-        load()
-        e_id.focus_set()
-
-    def _add_accounts_text(self, txt, parent):
-        """여러 줄 글 → 계정 추가 (한 줄에 아이디 비번)"""
-        head, body = acc_table_load()
-        idx = {r[1].strip(): r for r in body if len(r) > 1}
-        add = upd = bad = 0
-        for line in txt.splitlines():
-            parts = [x for x in re.split(r"[\s,;]+", line.strip()) if x]
-            if not parts or parts[0] in ("아이디", "ID", "id"):
-                continue
-            if len(parts) < 2:
-                bad += 1
-                continue
-            i, pw = parts[0], parts[1]
-            if i in idx:
-                if idx[i][2] != pw:
-                    idx[i][2] = pw
-                    upd += 1
-                continue
-            row = ["", i, pw] + [""] * (len(head) - 3)
-            body.append(row)
-            idx[i] = row
-            add += 1
-        acc_table_save(head, body)
-        messagebox.showinfo("계정 넣기", f"새로 넣음 {add}개 · 비번 바뀜 {upd}개" + (f" · 형식이 틀린 줄 {bad}개" if bad else "")
-                            + f"\n지금 계정 {len(body)}개", parent=parent)
-        self._refresh_setup()
-
-    def _paste_accounts(self):
-        """계정 붙여넣기 → accounts.csv 에 추가 (한 줄에 '아이디 비번')"""
-        w = tk.Toplevel(getattr(self, "_setup_win", None) or self.root)
-        w.title("계정 붙여넣기")
-        w.attributes("-topmost", True)
-        ttk.Label(w, text="한 줄에 계정 하나씩 '아이디 비밀번호'\n"
-                          "예)  abc123 mypass1\n      def456 mypass2\n"
-                          "엑셀에서 아이디·비번 두 칸을 같이 복사해 붙여넣어도 됩니다.", justify="left").pack(anchor="w", padx=10, pady=(10, 4))
-        tx = tk.Text(w, width=50, height=18)
-        tx.pack(padx=10)
-
-        tx.insert("1.0", "")
-
-        def save():
-            self._add_accounts_text(tx.get("1.0", "end"), w)
-            w.destroy()
-        ttk.Button(w, text="저장", command=save).pack(pady=8)
-
-    def _check_setup(self):
-        """설정 확인: 지금 상태를 하나씩 검사해서 ✅/❌ 와 고치는 방법을 보여 줌"""
-        par = getattr(self, "_setup_win", None) or self.root
-        res = []
-
-        def add(ok, name, tip=""):
-            res.append(("✅" if ok else ("⚠" if ok is None else "❌"), name, "" if ok else tip))
-        ok, why, ent = perm_info() if DIST else (True, "", {})
-        add(ok, "사용 허가" + (f" ({ent.get('이름', '')}, 계정 {ent.get('계정수', 50)}개까지)" if ok else ""),
-            why + " → ①의 PC번호를 관리자에게 보내고, 등록되면 1분 뒤 다시 확인")
-        if sys.platform == "win32":
-            try:
-                dpi = ctypes.windll.user32.GetDpiForSystem()
-                add(dpi == 96, f"윈도우 화면 배율 100% (지금 {round(dpi / 96 * 100)}%)",
-                    "바탕화면 오른쪽 클릭 → 디스플레이 설정 → 배율 100% 로 바꾸고 로그아웃/재부팅")
-            except Exception:
-                pass
-        if DIST:
-            _sz = detect_ui_size()
-            if _sz:
-                try:
-                    with open(os.path.join(BASE_DIR, "화면크기.txt"), "w", encoding="utf-8") as f:
-                        f.write(_sz)
-                except Exception:
-                    pass
-                add(True, f"게임 글자 크기: {'큼 (큰 화면용 그림 사용)' if _sz == '큼' else '보통'}")
-            else:
-                add(None, f"게임 글자 크기 — 게임 화면이 안 보여서 못 잼 (저장된 값: {ui_size_saved() or '보통'})",
-                    "통장 캐릭터가 게임 안에 있는 화면에서 다시 확인")
-        t = imread_gray(img_path("s2_idlabel.png")) if img_exists("s2_idlabel.png") else None
-        lx = find_on_screen(t, 0.8)[0] if t is not None else None
-        add(lx is not None, "접속기가 화면에 보임", "외부 접속기(P25P32)를 켜 두세요 (다른 창에 가리지 않게)")
-        add(bool(self._recv_account()), "통장 계정 입력됨", "② [입력]")
-        nwin = len(self._list_lineage_hwnds())
-        add(nwin >= 1, f"리니지M 창 {nwin}개 켜짐 (통장 창)", "통장 캐릭터로 게임에 들어가 두세요")
-        for nm, label, tip in (("마_ewfw.png", "③ 통장 머리 위 이름", "통장이 보이는 화면에서 ③ [찍기]를 다시"),
-                               ("마_ewfw목록.png", "④ 선택 대상 목록 이름", "통장을 선택한 뒤 ④ [찍기]"),
-                               ("마_ewfw선택됨.png", "⑤ 위쪽 가운데 대상 이름", "통장을 선택한 뒤 ⑤ [찍기]")):
-            if not os.path.isfile(os.path.join(USER_IMG_DIR, nm)):
-                add(False, label + " 그림", tip)
-                continue
-            tt = imread_gray(os.path.join(USER_IMG_DIR, nm))
-            v = find_on_screen(tt, 0.75)[2] if tt is not None else 0
-            if v < 0.75 and _is_deep_blue_name(nm):
-                try:
-                    tc = cv2.imdecode(np.fromfile(os.path.join(USER_IMG_DIR, nm), np.uint8), cv2.IMREAD_COLOR)
-                    with mss.mss() as sc:
-                        shot = cv2.cvtColor(np.array(sc.grab(sc.monitors[0])), cv2.COLOR_BGRA2BGR)
-                    vd = float(cv2.minMaxLoc(cv2.matchTemplate(_deep_blue_mask(shot), _deep_blue_mask(tc),
-                                                               cv2.TM_CCOEFF_NORMED))[1])
-                    if vd >= 0.6:
-                        v = max(v, 0.75)
-                except Exception:
-                    pass
-            if nm == "마_ewfw.png" and v < 0.75:
-                # 머리 위 이름은 매크로가 '하늘색 글자만' 비교하는 방식도 씀 → 그 방식으로도 확인
-                try:
-                    tc = cv2.imdecode(np.fromfile(os.path.join(USER_IMG_DIR, nm), np.uint8), cv2.IMREAD_COLOR)
-                    with mss.mss() as sc:
-                        shot = cv2.cvtColor(np.array(sc.grab(sc.monitors[0])), cv2.COLOR_BGRA2BGR)
-                    bm, tm = _blue_text_mask(shot), _blue_text_mask(tc)
-                    if tm.any():
-                        vb = float(cv2.minMaxLoc(cv2.matchTemplate(bm, tm, cv2.TM_CCOEFF_NORMED))[1])
-                        if vb >= 0.65:
-                            v = max(v, 0.75)
-                except Exception:
-                    pass
-            if v >= 0.75:
-                add(True, f"{label} — 지금 화면에서 찾음 (일치도 {v:.2f})")
-            else:
-                add(None, f"{label} 그림 있음 — 지금 화면엔 안 보임 (일치도 {v:.2f})",
-                    "그 이름이 보이는 화면에서 다시 확인하세요. 보이는데도 못 찾으면 글자만 딱 맞게 다시 찍기")
-        try:
-            body = acc_table_load()[1]
-        except Exception:
-            body = []
-        add(len(body) > 0, f"계정 {len(body)}개 들어 있음", "⑥ [계정 관리]에서 추가")
-        add(os.path.exists(os.path.join(BASE_DIR, "화면세팅함.txt")), "화면세팅 함", "⑦ [하기]")
-        w = tk.Toplevel(par)
-        w.title("설정 확인")
-        w.attributes("-topmost", True)
-        f = ttk.Frame(w, padding=10)
-        f.pack()
-        for mark, name, tip in res:
-            r = ttk.Frame(f)
-            r.pack(fill="x", anchor="w", pady=1)
-            ttk.Label(r, text=mark, width=3).pack(side="left")
-            ttk.Label(r, text=name).pack(side="left")
-            if tip:
-                ttk.Label(f, text="      → " + tip, foreground="#d63031", wraplength=560, justify="left").pack(anchor="w")
-        bad = sum(1 for m, _, _ in res if m == "❌")
-        ttk.Label(f, text=("모두 준비됨! [✅ 세팅 완료] 를 누르세요." if bad == 0 else f"❌ {bad}개를 고쳐 주세요.")
-                  + "\n⚠ 는 지금 화면에 안 보여서 확인을 못 한 것 (통장·이름이 보이는 화면에서 다시 확인)",
-                  foreground="#0b5394", justify="left").pack(anchor="w", pady=(8, 0))
-        bf = ttk.Frame(f)
-        bf.pack(pady=(8, 0))
-        ttk.Button(bf, text="다시 확인", command=lambda: (w.destroy(), self._check_setup())).pack(side="left", padx=4)
-
-        def done():
-            try:
-                with open(os.path.join(BASE_DIR, "세팅완료.txt"), "w", encoding="utf-8") as ff:
-                    ff.write(time.strftime("%Y-%m-%d %H:%M:%S"))
-            except Exception:
-                pass
-            w.destroy()
-            sw = getattr(self, "_setup_win", None)
-            if sw is not None:
-                try:
-                    sw.destroy()
-                except Exception:
-                    pass
-                self._setup_win = None
-            self.set_status("✅ 세팅 완료 — [실행 (F10)] 을 누르면 시작합니다", "#55efc4")
-            messagebox.showinfo("세팅 완료", "세팅이 끝났습니다.\n매크로 창에서 [실행 (F10)] 을 누르세요.\n"
-                                "(설정을 바꾸려면 언제든 [⚙ 처음 설정])", parent=self.root)
-        if bad == 0:
-            ttk.Button(bf, text="✅ 세팅 완료", command=done).pack(side="left", padx=4)
-        else:
-            ttk.Label(bf, text="(❌ 를 다 고치면 [세팅 완료] 버튼이 생겨요)", foreground="#888").pack(side="left", padx=4)
-
-    def _refresh_setup(self):
-        try:
-            self._setup_refresh()
-        except Exception:
-            pass
-
-    def _dist_setup(self):
-        """배포판 처음 설정: PC번호 → 통장 계정 → 통장 이름 찍기 3가지 → 계정 → 화면세팅"""
-        if getattr(self, "_setup_win", None) is not None:
-            try:
-                self._setup_win.lift()
-                return
-            except Exception:
-                pass
-        w = tk.Toplevel(self.root)
-        self._setup_win = w
-        w.title("처음 설정")
-        w.attributes("-topmost", True)
-
-        def _close():
-            self._setup_win = None
-            w.destroy()
-        w.protocol("WM_DELETE_WINDOW", _close)
-        f = ttk.Frame(w, padding=10)
-        f.pack(fill="both")
-        labs = {}
-
-        def row(k, text, btn, cmd):
-            r = ttk.Frame(f)
-            r.pack(fill="x", pady=3)
-            labs[k] = ttk.Label(r, text="  ", width=3)
-            labs[k].pack(side="left")
-            ttk.Label(r, text=text, width=46).pack(side="left")
-            ttk.Button(r, text=btn, command=cmd).pack(side="left")
-
-        me = pc_id()
-
-        def copy_id():
-            self.root.clipboard_clear()
-            self.root.clipboard_append(me)
-            messagebox.showinfo("PC번호", f"복사했습니다: {me}\n관리자에게 보내 주세요.", parent=w)
-
-        def cap(names, guide, example, how):
-            # 예시 그림(빨간 네모)을 먼저 보여 주고 → [찍기 시작]
-            import base64
-            g = tk.Toplevel(w)
-            g.title("이렇게 찍으세요")
-            g.attributes("-topmost", True)
-            ttk.Label(g, text=how, justify="left", font=("맑은 고딕", 10, "bold")).pack(anchor="w", padx=10, pady=(10, 4))
-            ep = os.path.join(BASE_DIR, "안내그림", example)
-            try:
-                im = cv2.imdecode(np.fromfile(ep, np.uint8), cv2.IMREAD_COLOR)
-                ph = tk.PhotoImage(data=base64.b64encode(cv2.imencode(".png", im)[1].tobytes()))
-                lb = tk.Label(g, image=ph)
-                lb.image = ph
-                lb.pack(padx=10)
-            except Exception:
-                ttk.Label(g, text="(예시 그림 없음 — 업데이트.bat 실행)").pack()
-            ttk.Label(g, text="빨간 네모처럼 '이름 글자만' 딱 맞게 드래그하세요. 너무 크게 잡으면 배경까지 들어가 못 찾을 수 있어요.\n"
-                              "[찍기 시작]을 누르면 화면이 멈춘 사진으로 바뀝니다 → 마우스로 드래그 → 저장 (취소는 ESC)",
-                      foreground="#555", justify="left").pack(anchor="w", padx=10, pady=6)
-            bf = ttk.Frame(g)
-            bf.pack(pady=(0, 10))
-
-            def go():
-                g.destroy()
-                img = self._snip(guide)
-                if img is None:
-                    return
-                img = self._tight_text(img)
-                # 크게 보여 주고 확인
-                pv = tk.Toplevel(w)
-                pv.title("이렇게 저장할까요?")
-                pv.attributes("-topmost", True)
-                big = cv2.resize(img, None, fx=5, fy=5, interpolation=cv2.INTER_NEAREST)
-                ph2 = tk.PhotoImage(data=base64.b64encode(cv2.imencode(".png", big)[1].tobytes()))
-                lb2 = tk.Label(pv, image=ph2, bg="black")
-                lb2.image = ph2
-                lb2.pack(padx=10, pady=10)
-                ttk.Label(pv, text=f"크기 {img.shape[1]}x{img.shape[0]}  ·  이름 글자가 다 들어가고 잘린 데가 없으면 [저장]",
-                          foreground="#555").pack()
-                bb = ttk.Frame(pv)
-                bb.pack(pady=8)
-
-                def ok():
-                    self._save_user_imgs(img, names)
-                    pv.destroy()
-                    self._refresh_setup()
-                    messagebox.showinfo("저장", "저장했습니다.\n다 찍은 뒤 ⑧ [확인]으로 잘 찾는지 보세요.", parent=w)
-
-                def again():
-                    pv.destroy()
-                    go()
-                ttk.Button(bb, text="저장", command=ok).pack(side="left", padx=6)
-                ttk.Button(bb, text="다시 찍기", command=again).pack(side="left", padx=6)
-            ttk.Button(bf, text="찍기 시작", command=go).pack(side="left", padx=6)
-            ttk.Button(bf, text="취소", command=g.destroy).pack(side="left", padx=6)
-
-        row("pc", f"① PC번호 [{me}] → 관리자에게 보내기", "복사", copy_id)
-        row("recv", "② 통장 계정 (서버 리부트 뒤 자동 로그인용)", "입력", lambda: (self._ask_recv_account(), self._refresh_setup()))
-        row("head", "③ 통장 머리 위 이름 (아무 계정 화면에서 통장이 보일 때)", "찍기",
-            lambda: cap(["마_ewfw.png", "마_ewfw2.png", "마_ewfw3.png"], "통장 캐릭터 머리 위 이름 글자만 딱 맞게 드래그",
-                        "3_머리위이름.jpg",
-                        "③ 계정 캐릭터로 접속한 게임 화면에서, 옆에 서 있는 통장 캐릭터 머리 위의\n    하늘색 이름 글자를 찍습니다."))
-        row("list", "④ 왼쪽 '선택 대상' 목록 이름 (통장을 한 번 클릭한 뒤)", "찍기",
-            lambda: cap(["마_ewfw목록.png", "s2_ewfw대상.png"], "왼쪽 '선택 대상' 목록의 통장 이름 글자만 드래그",
-                        "4_선택대상목록.jpg",
-                        "④ 같은 화면에서 통장 캐릭터를 한 번 클릭하면, 왼쪽 '선택 대상' 탭에\n    '1  통장이름' 이 생깁니다. 그 이름 글자를 찍습니다."))
-        row("sel", "⑤ 위쪽 가운데 이름 (통장을 한 번 클릭한 뒤)", "찍기",
-            lambda: cap(["마_ewfw선택됨.png", "s2_ewfw선택됨.png"],
-                        "화면 위쪽 가운데 검은 띠의 통장 이름 글자만 드래그",
-                        "5_위쪽가운데이름.jpg",
-                        "⑤ 통장을 클릭했을 때 화면 위쪽 가운데 검은 띠(Ⓜ 표시 옆)에 나오는\n    통장 이름 글자를 찍습니다."))
-        row("acc", "⑥ 계정 넣기·보기·지우기", "계정 관리", self._acc_manager)
-        def _lay():
-            try:
-                open(os.path.join(BASE_DIR, "화면세팅함.txt"), "w").write(time.strftime("%Y-%m-%d %H:%M:%S"))
-            except Exception:
-                pass
-            self.layout_setup()
-            self.root.after(500, self._refresh_setup)
-        row("lay", "⑦ 화면세팅 (통장 창 왼쪽 위·접속기 오른쪽 위로)", "하기", _lay)
-        row("chk", "⑧ 설정 확인 (빠진 것·틀린 것 알려 줌)", "확인", self._check_setup)
-        ttk.Label(f, text="※ 다 되면 매크로 창에서 [실행]. 처음에는 계정 몇 개만 넣고 돌려 보세요.\n"
-                          "※ 찍은 그림은 '내그림' 폴더에 저장되고 업데이트해도 지워지지 않아요.",
-                  foreground="#555", justify="left").pack(anchor="w", pady=(8, 0))
-        stat = ttk.Label(f, text="", foreground="#0b5394", justify="left")
-        stat.pack(anchor="w", pady=(6, 0))
-
-        def refresh():
-            ok, why, ent = perm_info()
-            ue = lambda n: os.path.isfile(os.path.join(USER_IMG_DIR, n))
-            try:
-                nacc = len(acc_table_load()[1])
-            except Exception:
-                nacc = 0
-            st = {"pc": ok, "recv": bool(self._recv_account()), "head": ue("마_ewfw.png"),
-                  "list": ue("마_ewfw목록.png"), "sel": ue("마_ewfw선택됨.png"), "acc": nacc > 0,
-                  "lay": os.path.exists(os.path.join(BASE_DIR, "화면세팅함.txt"))}
-            st["chk"] = all(st.values())
-            for k, v in st.items():
-                labs[k].configure(text="✅" if v else "⬜")
-            stat.configure(text=("허가됨: " + str(ent.get("이름", "")) + f" · 계정 {ent.get('계정수', 50)}개까지") if ok
-                           else ("⛔ " + why))
-        self._setup_refresh = refresh
-        refresh()
 
     def _ask_recv_account(self):
         """받는계정.txt 적기 (통장 계정 아이디·비번)"""
@@ -7487,17 +6257,7 @@ class ImageMacroApp:
             else:
                 self.ui(lambda: self.set_status("정지됨", "#dfe6e9"))
 
-    def _share_on(self):
-        """계정나눔.txt 가 '같이'인지 (노트북이 PC 담당 계정도 함)"""
-        try:
-            with open(os.path.join(BASE_DIR, "계정나눔.txt"), encoding="utf-8-sig") as f:
-                return any(l.strip().startswith("같이") for l in f if not l.strip().startswith("#"))
-        except Exception:
-            return False
-
     def _owner(self):
-        if DIST:
-            return "PC"
         return "노트북" if getattr(self, "_pc_mode", "데스크탑용") == "노트북용" else "PC"
 
     def _refresh_last_no(self):
@@ -7575,27 +6335,6 @@ class ImageMacroApp:
         if st > 0:
             out = [a for a in out if a["no"] >= st or a["no"] <= 0] + [a for a in out if 0 < a["no"] < st]
             out.sort(key=lambda a: (0 if a["no"] >= st else (2 if a["no"] <= 0 else 1)))   # 안정 정렬: 순서 유지
-        if DIST and out:
-            # 허가 목록의 계정 수까지만 (accounts.csv 위에서부터)
-            _ok, _why, _ent = perm_info()
-            try:
-                lim = int(_ent.get("계정수", 50))
-            except Exception:
-                lim = 50
-            try:
-                _h, _b = acc_table_load()
-                _allowed = []
-                for _r in _b:
-                    if _r[1].strip() and _r[1].strip() not in _allowed:
-                        _allowed.append(_r[1].strip())
-                _allowed = set(_allowed[:lim])
-                _n0 = len(out)
-                out = [a for a in out if a["id"] in _allowed]
-                if _n0 > len(out):
-                    with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                        f.write(time.strftime("%H:%M:%S ") + f"🔒 계정은 {lim}개까지만 허가됨 → {_n0 - len(out)}개 뺌\n")
-            except Exception:
-                pass
         if other_out:
             # PC 담당 계정: 내 계정 다 한 뒤, 뒷번호부터 (PC는 앞번호부터 하니까 서로 안 겹치게)
             other_out.sort(key=lambda a: (a["no"] <= 0, -a["no"]))
@@ -7719,18 +6458,6 @@ class ImageMacroApp:
                     except Exception:
                         pass
                     break
-                if (cfg.get("acc_source") != "csv" and getattr(self, "_chain_mode", "") == "s1"
-                        and getattr(self, "_chain_on", True) and self._owner() == "노트북"
-                        and self._share_on() and not getattr(self, "_chain_share", False)):
-                    # 새 계정 만들기 중에 계정나눔이 '같이'로 바뀜 → 시나리오2로 가서 PC 남은 계정도 함
-                    self._chain_next = "s2"
-                    self._chain_share = True
-                    try:
-                        with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                            f.write(time.strftime("%H:%M:%S ") + "🤝 계정나눔 '같이' → 시나리오2로 돌아가 PC 남은 계정도 함\n")
-                    except Exception:
-                        pass
-                    break
                 if getattr(self, "_upd_pending", False):
                     # 업데이트 기다리는 중 → 계정 하나 끝난 지금 멈춤 (게임 창이 안 남게)
                     self.stop_flag.set()
@@ -7762,7 +6489,6 @@ class ImageMacroApp:
                         # 오늘 할 계정 다 끝냄 → 시나리오1(새 계정 만들기)로 넘어감 (05시 되면 다시 시나리오2)
                         self._chain_next = "s1"
                         self._chain_day = _day
-                        self._chain_share = self._share_on()
                         try:
                             with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
                                 f.write(time.strftime("%H:%M:%S ") + "시나리오2 오늘 계정 다 끝냄 → 시나리오1(새 계정 만들기)로 넘어감\n")
@@ -8104,8 +6830,6 @@ class ImageMacroApp:
                             self.steps[_i + 1]["seconds"] = 0.3
                     if st.get("image") == "s2_enter.png":
                         st["detect_lv80"] = True
-                        # 게임 창이 800x450보다 조금 커도(1.1배 등) 입장하기를 찾음
-                        st["scales"] = [1.0, 1.1, 1.05, 1.15, 1.2, 1.25, 0.95, 0.9, 0.85, 0.8, 0.75]
                     if st.get("type") == "smart":
                         st["only_if"] = "lv80"
                         st.setdefault("group", "Lv80: 출석 · 우편함 · ewfw 거래")
@@ -8361,12 +7085,7 @@ def main():
         root.after(200, lambda: app.load(path))
     if "--setup" in sys.argv:
         root.after(1500, app.layout_setup)          # 화면세팅.bat → 켜자마자 화면 세팅
-    if DIST and "--autostart" not in sys.argv:
-        _need = not (perm_info()[0] and os.path.isfile(os.path.join(USER_IMG_DIR, "마_ewfw.png"))
-                     and os.path.exists(os.path.join(BASE_DIR, "받는계정.txt")))
-        if _need:
-            root.after(1500, app._dist_setup)       # 배포판: 설정이 덜 됐으면 처음 설정 창
-    elif not os.path.exists(os.path.join(BASE_DIR, "받는계정.txt")) and "--autostart" not in sys.argv:
+    if not os.path.exists(os.path.join(BASE_DIR, "받는계정.txt")) and "--autostart" not in sys.argv:
         root.after(2500, app._ask_recv_account)     # 통장 계정이 아직 없음 → 한 번 물어봄
     _rec = os.path.join(BASE_DIR, "복구중.txt")
     _resume = False
