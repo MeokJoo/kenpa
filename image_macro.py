@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "132"
+APP_VERSION = "133"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -1328,6 +1328,7 @@ class ImageMacroApp:
         self.cap_btn.pack(side="left", padx=2)
         ttk.Button(sf3, text="📂 캡처폴더", command=self.open_capture_dir).pack(side="left", padx=2)
         ttk.Button(sf3, text="🖥 화면세팅", command=self.layout_setup).pack(side="left", padx=2)
+        ttk.Button(sf3, text="🏦 통장 계정", command=self._ask_recv_account).pack(side="left", padx=2)
         try:
             self._chain_on = open(os.path.join(BASE_DIR, "자동연결.txt"), encoding="utf-8").read().strip() != "꺼짐"
         except Exception:
@@ -5991,6 +5992,61 @@ class ImageMacroApp:
             pass
         return True
 
+    def _ensure_receiver(self, cfg):
+        """받는 캐릭터(통장) 창이 떠 있는지 확인 → 없으면 받는계정.txt 로 켜기 (서버 리부트 뒤 등)"""
+        if sys.platform != "win32":
+            return True
+        rects = self._b_window_rects()
+        if rects:
+            rr = max(rects, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
+            try:
+                with open(os.path.join(BASE_DIR, "받는창위치.txt"), "w", encoding="utf-8") as f:
+                    f.write(f"{rr[0]},{rr[1]}")
+            except Exception:
+                pass
+            return True
+        acc = self._recv_account()
+        if not acc:
+            if time.time() - getattr(self, "_recv_warn_t", 0) > 600:
+                self._recv_warn_t = time.time()
+                self._srv_log("⚠ 받는 캐릭터(통장) 창이 없는데 받는계정.txt 가 없어서 못 켬 → 매크로 창 [통장 계정] 버튼으로 적어 주세요")
+            return False
+        try:
+            pos = tuple(int(v) for v in open(os.path.join(BASE_DIR, "받는창위치.txt"),
+                                             encoding="utf-8").read().strip().split(","))[:2]
+        except Exception:
+            pos = None
+        self._srv_log(f"🏦 받는 캐릭터(통장) 창이 없음 → {acc['id']} 로그인")
+        for k in range(8):
+            if self.stop_flag.is_set():
+                return False
+            if self._recv_login(acc, cfg, pos):
+                self._srv_log("✅ 받는 캐릭터(통장) 켬 → 시나리오 계속")
+                return True
+            self._close_new_client()
+            self._dismiss_error_popups()
+            self._srv_log(f"받는 캐릭터 켜기 {k + 1}번째 실패 → 1분 뒤 다시 (서버가 아직 안 켜졌을 수 있음)")
+            if not self._wait(60):
+                return False
+        self._srv_log("⚠ 받는 캐릭터를 8번 켜 봤지만 실패 → 그래도 계속")
+        return False
+
+    def _ask_recv_account(self):
+        """받는계정.txt 적기 (통장 계정 아이디·비번)"""
+        from tkinter import simpledialog
+        cur = self._recv_account() or {}
+        i = simpledialog.askstring("통장 계정", "이 PC의 거래 받는 캐릭터(통장) 계정 아이디:",
+                                   initialvalue=cur.get("id", ""), parent=self.root)
+        if not i:
+            return
+        pw = simpledialog.askstring("통장 계정", f"{i.strip()} 비밀번호:", show="*", parent=self.root)
+        if not pw:
+            return
+        with open(os.path.join(BASE_DIR, "받는계정.txt"), "w", encoding="utf-8") as f:
+            f.write("# 거래 받는 캐릭터(통장) 계정 — 이 PC에만 있음\n" + f"{i.strip()} {pw.strip()}\n")
+        messagebox.showinfo("통장 계정", f"저장했습니다: {i.strip()}\n서버 리부트 등으로 통장 창이 꺼지면 자동으로 로그인합니다.",
+                            parent=self.root)
+
     def _recover_server(self, resume=False):
         """서버 끊김 → 창 다 끄기 → 서버 온라인 될 때까지 기다리기 → 받는 캐릭터 켜기 → 시나리오2부터 다시"""
         self._recovering = True
@@ -6268,19 +6324,8 @@ class ImageMacroApp:
         except Exception:
             pass
         try:
-            if cfg.get("acc_source") == "csv" and sys.platform == "win32" and not self._list_lineage_hwnds():
-                # 시작할 때 리니지M 창이 하나도 없음 = 받는 캐릭터가 꺼져 있음 → 받는계정.txt 로 먼저 켜기
-                _ra = self._recv_account()
-                if _ra:
-                    try:
-                        _pos = tuple(int(v) for v in open(os.path.join(BASE_DIR, "받는창위치.txt"),
-                                                         encoding="utf-8").read().strip().split(","))[:2]
-                    except Exception:
-                        _pos = None
-                    self._srv_log("받는 캐릭터 창이 없음 → 받는계정.txt 로 먼저 켜기")
-                    self._srv_log("✅ 받는 캐릭터 켬" if self._recv_login(_ra, cfg, _pos) else "⚠ 받는 캐릭터 켜기 실패 → 그대로 진행")
-                else:
-                    self._srv_log("⚠ 받는 캐릭터 창이 없음 (받는계정.txt 도 없음) → 거래가 안 될 수 있음")
+            if sys.platform == "win32":
+                self._client_hwnd = getattr(self, "_client_hwnd", None)
         except Exception:
             pass
         try:
@@ -6351,6 +6396,8 @@ class ImageMacroApp:
                     acc = acc_queue.pop(0)
                     self._ensure_prev_closed()        # 지난 계정이 시간 초과 등으로 끝나 창이 남아 있으면 먼저 끔 (창 3개 방지)
                     self._client_hwnd = None
+                    self._new_client_hwnd = None
+                    self._ensure_receiver(cfg)        # 통장 창이 없으면(서버 리부트 등) 먼저 로그인
                     self._create = False
                     acc.setdefault("name", "")
                     try:
@@ -6376,6 +6423,8 @@ class ImageMacroApp:
                 else:
                     self._ensure_prev_closed()        # 지난 계정 창이 남아 있으면 먼저 끔
                     self._client_hwnd = None          # 새 계정 → 새 게임 창을 다시 찾음
+                    self._new_client_hwnd = None
+                    self._ensure_receiver(cfg)        # 통장 창이 없으면 먼저 로그인
                     _nid = gen_id_kr()                  # 아이디 = ajrwn + 숫자3 + 영어1, 비번 = 아이디와 같게
                     acc = {"id": _nid, "pw": _nid, "name": gen_name()}
                     self._place_failed = False
@@ -6922,6 +6971,8 @@ def main():
         root.after(200, lambda: app.load(path))
     if "--setup" in sys.argv:
         root.after(1500, app.layout_setup)          # 화면세팅.bat → 켜자마자 화면 세팅
+    if not os.path.exists(os.path.join(BASE_DIR, "받는계정.txt")) and "--autostart" not in sys.argv:
+        root.after(2500, app._ask_recv_account)     # 통장 계정이 아직 없음 → 한 번 물어봄
     _rec = os.path.join(BASE_DIR, "복구중.txt")
     _resume = False
     try:
