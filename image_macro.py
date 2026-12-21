@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "131"
+APP_VERSION = "132"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -146,11 +146,14 @@ def lap_transform_steps(steps):
             r["also_grace"] = float(recv.get("also_grace", 8))
         for kk in ("when", "target", "also", "pause_need"):
             spec(r.get(kk))
-        for kk in ("when", "target"):
-            _sp = r.get(kk)
+        for _sp in [r.get("when"), r.get("target")] + list(r.get("unless") or []):
             if isinstance(_sp, dict) and _sp.get("image") in (recv.get("images") or []):
-                # 받는 캐릭터 이름은 게임 화면 가운데쪽에서만 찾음 (아래 채팅 글자에 같은 이름이 떠도 안 누름)
-                _sp["area"] = list(recv.get("area") or [0, 40, 860, 335])
+                # 받는 캐릭터 이름: 게임 화면 전체에서 찾되, 아래 채팅 글자 칸은 지우고 찾음 (채팅에 같은 이름이 떠도 안 누름)
+                _sp["area"] = list(recv.get("area") or [0, 40, 860, 500])
+                _sp["mask"] = [list(m) for m in (recv.get("mask") or [[270, 325, 580, 420]])]
+        if isinstance(_t, dict) and _t.get("image") in (recv.get("images") or []) and recv.get("walk"):
+            # 받는 캐릭터가 멀리(화면 끝) 있으면 바로 누르지 않고 그쪽으로 한 걸음씩 다가감
+            r["toward"] = dict(recv["walk"])
         for kk in ("unless", "pause_if"):
             for sp in r.get(kk) or []:
                 spec(sp)
@@ -2791,7 +2794,8 @@ class ImageMacroApp:
                     key = (sp["image"], tuple(sp["pos"]) if sp.get("pos") else None, sp.get("radius", 0),
                            sp.get("threshold", 0.8), bool(sp.get("color")), sp.get("tint", ""), bool(sp.get("blue_text")),
                            sp.get("win", ""), tuple(sp.get("area") or ()), sp.get("min_bright", 0),
-                           tuple(sp.get("red_area") or ()), tuple(sp.get("scales") or ()))
+                           tuple(sp.get("red_area") or ()), tuple(sp.get("scales") or ()),
+                           str(sp.get("mask") or ""))
                     if key not in cache:
                         if sp["image"] not in templates:      # 규칙 목록에 없던 그림(같이 보여야 하는 그림 등)
                             templates[sp["image"]] = imread_gray(img_path(sp["image"])) if img_exists(sp["image"]) else None
@@ -4861,6 +4865,12 @@ class ImageMacroApp:
             x1, y1 = min(x1, ax1 + ox), min(y1, ay1 + oy)
         if x1 - x0 < w or y1 - y0 < h:
             return None
+        if sp.get("mask") and len(frame) > 3 and frame[3].get("scene_org") is not None:
+            # 찾지 않을 부분(예: 채팅 글자 칸)을 지우고 찾기
+            ox, oy = frame[3]["scene_org"]
+            gray = gray.copy()
+            for mx0, my0, mx1, my1 in sp["mask"]:
+                gray[max(0, my0 + oy):max(0, my1 + oy), max(0, mx0 + ox):max(0, mx1 + ox)] = 0
         if sp.get("scales"):
             # 크기가 바뀐 창 대비: 여러 배율로 찾아서 가장 잘 맞는 것
             best = None
@@ -4970,7 +4980,8 @@ class ImageMacroApp:
                     key = (sp["image"], tuple(sp["pos"]) if sp.get("pos") else None, sp.get("radius", 0),
                            sp.get("threshold", 0.8), bool(sp.get("color")), sp.get("tint", ""), bool(sp.get("blue_text")),
                            sp.get("win", ""), tuple(sp.get("area") or ()), sp.get("min_bright", 0),
-                           tuple(sp.get("red_area") or ()), tuple(sp.get("scales") or ()))
+                           tuple(sp.get("red_area") or ()), tuple(sp.get("scales") or ()),
+                           str(sp.get("mask") or ""))
                     if key not in cache:
                         if sp["image"] not in templates:      # 규칙 목록에 없던 그림(같이 보여야 하는 그림 등)
                             templates[sp["image"]] = imread_gray(img_path(sp["image"])) if img_exists(sp["image"]) else None
