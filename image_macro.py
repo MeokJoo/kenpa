@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "134"
+APP_VERSION = "135"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -4401,9 +4401,43 @@ class ImageMacroApp:
         self._tap(keyboard.Key.ctrl, keyboard.KeyCode.from_vk(0x56))   # Ctrl+V
         time.sleep(0.2)
 
+    def _ime_english(self):
+        """지금 입력칸의 한/영을 '영문 · 반자'로 강제 (한글·전자로 바뀌어 아이디가 잘못 쳐지는 것 방지)"""
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes.wintypes as wt
+            u = ctypes.windll.user32
+
+            class GUITHREADINFO(ctypes.Structure):
+                _fields_ = [("cbSize", wt.DWORD), ("flags", wt.DWORD), ("hwndActive", wt.HWND),
+                            ("hwndFocus", wt.HWND), ("hwndCapture", wt.HWND), ("hwndMenuOwner", wt.HWND),
+                            ("hwndMoveSize", wt.HWND), ("hwndCaret", wt.HWND), ("rcCaret", wt.RECT)]
+            gi = GUITHREADINFO()
+            gi.cbSize = ctypes.sizeof(GUITHREADINFO)
+            fg = u.GetForegroundWindow()
+            tid = u.GetWindowThreadProcessId(fg, None)
+            hw = fg
+            if u.GetGUIThreadInfo(tid, ctypes.byref(gi)) and gi.hwndFocus:
+                hw = gi.hwndFocus
+            imm = ctypes.windll.imm32
+            imm.ImmGetDefaultIMEWnd.restype = wt.HWND
+            ime = imm.ImmGetDefaultIMEWnd(hw)
+            if ime:
+                u.SendMessageW(ime, 0x0283, 0x0002, 0)   # WM_IME_CONTROL, IMC_SETCONVERSIONMODE = 영문·반자
+                u.SendMessageW(ime, 0x0283, 0x0006, 0)   # IMC_SETOPENSTATUS = 한글 입력 끄기
+        except Exception:
+            pass
+
     def _type(self, text, game_keys):
         if sys.platform == "win32" and any(ord(c) > 127 for c in text):
             self._paste_text(text)               # 한글 캐릭터명
+            return
+        if sys.platform == "win32":
+            self._ime_english()
+        if not game_keys and sys.platform == "win32":
+            # 접속기 아이디·비번 칸: 키를 누르지 않고 붙여넣기 → 한/영·반자/전자 상태와 상관없이 그대로 들어감
+            self._paste_text(text)
             return
         if not game_keys or sys.platform != "win32":
             self.kb.type(text)
