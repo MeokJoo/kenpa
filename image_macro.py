@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "136.1"
+APP_VERSION = "136.2"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -5578,6 +5578,20 @@ class ImageMacroApp:
         if getattr(self, "_pc_mode", "데스크탑용") == "노트북용":
             # 노트북: 왼쪽 아래가 1순위 (겹치면 그때만 다른 자리)
             cands.sort(key=lambda c: c[0] != "아래쪽 왼쪽")
+        else:
+            # 데스크탑: 위쪽 가운데 — 단, ewfw(통장) 창과 겹치면 그 창 오른쪽 끝 바로 옆으로 살짝 밀기
+            try:
+                pos = tuple(int(v) for v in open(os.path.join(BASE_DIR, "받는창위치.txt"),
+                                                 encoding="utf-8").read().strip().split(","))[:2]
+                rr = next((o for o in self._other_lineage_rects()
+                           if abs(o[0] - pos[0]) <= 25 and abs(o[1] - pos[1]) <= 25), None)
+            except Exception:
+                rr = None
+            if rr:
+                nm, nx, ny = cands[0]
+                if nx < rr[2] - 10 and nx + W > rr[0] + 10 and ny < rr[3] - 10 and ny + H > rr[1] + 10:
+                    nx2 = min(int(rr[2]) + 8, ml + mw - W)
+                    cands[0] = ("위쪽 (ewfw 창 오른쪽 옆)", nx2, ny)
         # 다른 리니지M 창(ewfw·본캐)과 안 겹치는 자리 중 첫 번째 (화면이 작은 노트북용) / 다 겹치면 제일 덜 겹치는 곳
         free = [c for c in cands if ov(c[1], c[2]) == 0]
         where, tx, ty = free[0] if free else min(cands, key=lambda c: ov(c[1], c[2]))
