@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "136.6"
+APP_VERSION = "137"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -100,6 +100,15 @@ def lap_transform_steps(steps, geom=True):
             sp["threshold"] = float(recv.get("threshold", 0.75))
         if not geom:
             return
+        if str(sp.get("image", "")).startswith("지_") and not imgs.get(sp.get("image", "")):
+            # 지도 그림은 데스크탑(1배) 것만 있음 → 노트북 1.25배 화면에선 키워서 찾고, 범위·자리도 키움
+            sp["scales"] = [K, K * 0.97, K * 1.03, 1.0]
+            if sp.get("area"):
+                sp["area"] = [int(v * K) for v in sp["area"]]
+            for kk in ("offset_x", "offset_y"):
+                if sp.get(kk):
+                    sp[kk] = int(round(sp[kk] * K))
+            return
         e = imgs.get(sp.get("image", ""))
         if e is None:
             if sp.get("image") == "규_기준_타이틀.png":
@@ -147,7 +156,7 @@ def lap_transform_steps(steps, geom=True):
             r["also"] = {"image": recv["also_img"], "threshold": float(recv.get("also_thr", 0.75)),
                          "pos": None, "radius": 0, "offset_x": 0, "offset_y": 0}
             r["also_grace"] = float(recv.get("also_grace", 8))
-        for kk in ("when", "target", "also", "pause_need"):
+        for kk in ("when", "target", "also", "pause_need", "need"):
             spec(r.get(kk))
         for _sp in [r.get("when"), r.get("target")] + list(r.get("unless") or []):
             if isinstance(_sp, dict) and _sp.get("image") in (recv.get("images") or []):
@@ -2471,7 +2480,15 @@ class ImageMacroApp:
             return False
         return True
 
+    def _tele_on(self):
+        """통장 있는 지저성 마을로 지도 이동 (지저성이동.txt 에 '끔'이라고 쓰면 안 함)"""
+        try:
+            return open(os.path.join(BASE_DIR, "지저성이동.txt"), encoding="utf-8").read().strip() != "끔"
+        except Exception:
+            return True
+
     def _run_smart(self, s, templates):
+        self._tele_here = False          # 계정마다: 아직 지저성 마을인지 모름
         """스마트 재생: ① 규칙(보이면 바로) → ② 녹화 동작 → ③ 반복 동작 → ④ 도움 규칙 → ⑤ 녹화 위치 클릭.
         막혀도 멈추지 않고 계속 확인. '끝' 규칙이 실행되거나 최대 시간이 지나면 다음 단계로."""
         items = s.get("items", [])
@@ -2815,15 +2832,16 @@ class ImageMacroApp:
                     if not town["on"] and time.perf_counter() - town["t"] > 0.8:
                         town["t"] = time.perf_counter()
                         for _n, _sc in (("규_은기사마을위치.png", None), ("규_은기사마을위치2.png", [1.0, 0.985, 1.015, 0.97]),
-                                        ("규_은기사마을도착.png", None)):
+                                        ("규_은기사마을도착.png", None), ("지_지저성마을지역.png", None)):
                             if img_exists(_n):
-                                _sp = {"image": _n, "threshold": 0.85, "offset_x": 0, "offset_y": 0}
+                                _sp = {"image": _n, "threshold": 0.72 if _n.startswith("지_") else 0.85,
+                                       "offset_x": 0, "offset_y": 0}
                                 if _sc:
                                     _sp["scales"] = _sc
                                 try:
                                     if seen(_sp) is not None:
                                         town["on"] = True
-                                        log("🏘 은기사 마을 확인 → AUTO·퀘스트 줄은 안 건드림")
+                                        log(f"🏘 마을 확인({_n[:-4]}) → AUTO·퀘스트 줄은 안 건드림")
                                         break
                                 except Exception:
                                     pass
@@ -2839,6 +2857,13 @@ class ImageMacroApp:
                             continue        # 진행도: 지금 퀘스트 단계의 규칙이 아님
                         if not self._rule_ok(r, now, used.get(rid, 0), fired_count.get(rid, 0), fired_names):
                             continue
+                        if r.get("teleport") and not self._tele_on():
+                            continue        # 지저성 마을로 이동 꺼짐
+                        if r.get("teleport") and getattr(self, "_tele_here", False):
+                            continue        # 이미 지저성 마을에 있음 (지도에서 확인함) → 지도 이동 안 함
+                        if r.get("need") and self._tele_on() and not getattr(self, "_tele_here", False) \
+                                and seen(r["need"]) is None:
+                            continue        # 통장 있는 마을(지저성)에 도착해야 통장 찾기 시작
                         if r.get("pause_need") and not sticky.get("need") and seen(r["pause_need"]) is not None:
                             sticky["need"] = True     # 한 번이라도 보였을 때만 쉬기 적용
                         if r.get("pause_if") and (sticky.get("need") or not r.get("pause_need")) \
@@ -3055,6 +3080,8 @@ class ImageMacroApp:
                             for k in reversed(keys):
                                 self.kb.release(k)
                         used[rid] = time.perf_counter()
+                        if r.get("tele_here"):
+                            self._tele_here = True      # 지도에 '지저성 마을'이 떠 있음 = 이미 여기 → 이동 안 함
                         fired_count[rid] = fired_count.get(rid, 0) + 1
                         fired_names.add(r["memo"])
                         for _mk in r.get("marks", []) or []:
