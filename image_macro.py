@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "137"
+APP_VERSION = "137.1"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -2709,6 +2709,7 @@ class ImageMacroApp:
         if float(s.get("start_delay", 0)) > 0:
             status(f"⏳ {s['start_delay']}초 기다린 뒤 시작 (화면 안정)")
             self._wait(float(s["start_delay"]))
+        resfix = {"t": 0.0, "n": 0, "w": None, "x": 0}     # 게임 창 크기 바뀜 감시
         try:
             while not self.stop_flag.is_set():
                 if self._corner():
@@ -2720,6 +2721,26 @@ class ImageMacroApp:
                 if frame is True:        # 이번 계정 게임 창이 닫힘 → 이 단계 끝
                     return True
                 cache = {}
+                # ---- 게임 들어간 뒤 창 크기가 바뀜(계정에 저장된 해상도가 늦게 적용됨) → 800x450으로 다시 + 왼쪽 아래로
+                if now - resfix["t"] > 2.0 and resfix["n"] < 2:
+                    resfix["t"] = now
+                    _rcz = self._new_client_rect()
+                    if _rcz:
+                        _wz = _rcz[2] - _rcz[0]
+                        if resfix["w"] is None:
+                            resfix["w"] = _wz
+                        elif abs(_wz - resfix["w"]) > 40 or abs(_rcz[0] - resfix["x"]) > 60:
+                            resfix["n"] += 1
+                            log(f"🖥 게임 창 크기·자리가 바뀜 (가로 {resfix['w']}→{_wz}) → 해상도 800x450으로 다시 맞추고 왼쪽 아래로")
+                            self._ensure_1280(log)
+                            self._close_res_panel()
+                            self._place_new_client(log)
+                            _rcz = self._new_client_rect() or _rcz
+                            resfix["w"] = _rcz[2] - _rcz[0]
+                            roi["box"] = None
+                            roi["anchor"] = None
+                            last_progress = time.perf_counter()
+                        resfix["x"] = _rcz[0]
                 # ---- 막힘 대처: 1분 동안 아무 규칙도 안 눌림 → 기록 저장 → ESC → [메인] → 가운데 → 게임 끄고 다음 계정
                 last_any = max(fired_time.values(), default=start)
                 if stuck["stage"] and last_any > stuck["t"]:
