@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "137.5"
+APP_VERSION = "137.6"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -4564,7 +4564,7 @@ class ImageMacroApp:
             return True          # Lv80 계정 → Lv1 전용 단계 건너뜀
         if t == "hud_lv_check":
             # 게임 들어간 뒤 왼쪽 위 초상화의 레벨 숫자가 '80'인지 한 번 더 확인 (캐릭터 선택 화면 판단이 틀렸을 때 대비)
-            if getattr(self, "_lv80", False) or getattr(self, "_ui80_k", None):
+            if getattr(self, "_lv80", False) or getattr(self, "_seen80_once", False):
                 return True          # 이미 Lv80으로 앎 / 애니메이션 단계에서 80을 봄 → 기다리지 않고 바로 다음
             if img_exists("규_HUD레벨80.png"):
                 _t = imread_gray(img_path("규_HUD레벨80.png"))
@@ -4915,6 +4915,7 @@ class ImageMacroApp:
                 for _k in _ks80]
             _thr80 = 0.86
             self._ui80_k = None
+            self._seen80_once = False
             _end = time.perf_counter() + float(s.get("timeout", 25))
             _n = 0
             _seen_hud = 0
@@ -4928,7 +4929,7 @@ class ImageMacroApp:
                 _box = (rc[0], rc[1], rc[0] + int(100 * max(_K8, 1.0)) + 6, rc[1] + int(150 * max(_K8, 1.0)) + 6)
                 _sc80 = [find_best_for_window(_tt, 0.5, _box, None, strict=True)[2] for _tt in _t80s]
                 if _sc80 and max(_sc80) >= _thr80:
-                    self._ui80_k = _ks80[_sc80.index(max(_sc80))]     # 이 계정 게임 글자 크기 (1배 / 1.25배)
+                    self._seen80_once = True
                     _seen80 += 1
                     if _seen80 >= 2:         # 두 번 연속 보이면 확실 → 애니메이션 클릭 안 함
                         _why = "왼쪽 위 80 보임"
@@ -4964,6 +4965,21 @@ class ImageMacroApp:
                 self._click(int(_cx0 + 4), int(_cy0 + 4), 1)
                 _n += 1
                 self._wait(1.5)
+            # 게임 글자 크기는 왼쪽 위 80 숫자가 아니라 오른쪽 위 ≡ 버튼으로 판단 (80은 글자가 커져도 크기가 그대로인 PC가 있음)
+            #  PC 그림·노트북 그림을 둘 다 대보고 한쪽만 확실히 맞을 때만 정함, 애매하면 설정 그대로
+            self._ui80_k = None
+            try:
+                _rc8 = self._new_client_rect()
+                _pc8 = os.path.join(IMG_DIR, "마_메뉴버튼.png")
+                _lp8 = os.path.join(IMG_DIR_LAP, "마_메뉴버튼.png")
+                if _rc8 is not None and os.path.isfile(_pc8) and os.path.isfile(_lp8):
+                    _bx8 = (_rc8[2] - 220, _rc8[1], _rc8[2], _rc8[1] + 130)
+                    _s_pc = find_best_for_window(imread_gray(_pc8), 0.5, _bx8, None, strict=True)[2]
+                    _s_lp = find_best_for_window(imread_gray(_lp8), 0.5, _bx8, None, strict=True)[2]
+                    if max(_s_pc, _s_lp) >= 0.85 and abs(_s_pc - _s_lp) >= 0.08:
+                        self._ui80_k = LAP_K if _s_lp > _s_pc else 1.0
+            except Exception:
+                pass
             try:
                 with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
                     f.write(time.strftime("%H:%M:%S ") + f"입장 애니메이션 넘기기 (맨 왼쪽 위 구석 클릭): {_n}번 클릭 → "
