@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "136.5"
+APP_VERSION = "136.6"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -80,8 +80,9 @@ ERROR_SLOTS = [  # (키, 설명, 필수)
 ]
 
 
-def lap_transform_steps(steps):
-    """노트북용: 규칙의 '찾는 범위'·'누르는 자리'를 노트북 화면(UI 1.25배)에 맞게 바꾼 복사본"""
+def lap_transform_steps(steps, geom=True):
+    """노트북용: 규칙의 '찾는 범위'·'누르는 자리'를 노트북 화면(UI 1.25배)에 맞게 바꾼 복사본
+    geom=False: 자리·범위는 그대로(게임 글자 1배일 때) 두고 받는 캐릭터(통장) 관련만 노트북 설정으로"""
     import copy as _cp
     info = lap_info()
     imgs = info.get("imgs", {})
@@ -97,6 +98,8 @@ def lap_transform_steps(steps):
             # 노트북 다이아 받는 캐릭터(이름이 흰 글자) → 색 글자 비교 끄고 그 캐릭터 이름 그림으로
             sp["blue_text"] = False
             sp["threshold"] = float(recv.get("threshold", 0.75))
+        if not geom:
+            return
         e = imgs.get(sp.get("image", ""))
         if e is None:
             if sp.get("image") == "규_기준_타이틀.png":
@@ -157,7 +160,7 @@ def lap_transform_steps(steps):
         for kk in ("unless", "pause_if"):
             for sp in r.get(kk) or []:
                 spec(sp)
-        for kk in ("blue_px", "gold_px_max"):
+        for kk in (("blue_px", "gold_px_max") if geom else ()):
             if r.get(kk):
                 v = r[kk]
                 r[kk] = [int(round(x * K)) for x in v[:4]] + [int(round(v[4] * K * K))]
@@ -4782,12 +4785,30 @@ class ImageMacroApp:
                     _base = next((st for st in self.steps if st.get("type") == "smart"
                                   and st.get("memo") == s.get("memo")), None)
                     if _base is not None:
+                        _recv = dict(lap_info().get("recv") or {})
+                        _was_lap = LAPTOP
                         set_laptop(_want)
-                        s = lap_transform_steps([_base])[0] if _want else json.loads(json.dumps(_base))
+                        if _want:
+                            s = lap_transform_steps([_base])[0]
+                        elif _was_lap:
+                            # 노트북인데 게임 글자가 1배 → 화면 그림·자리는 데스크탑 것, 통장(받는 캐릭터)만 노트북 설정
+                            s = lap_transform_steps([_base], geom=False)[0]
+                        else:
+                            s = json.loads(json.dumps(_base))
                         templates = dict(templates)
                         for _, _f, _ in step_images(s):
                             if _f and img_exists(_f):
                                 templates[_f] = imread_gray(img_path(_f))
+                        if not _want and _was_lap:
+                            for _f in (_recv.get("images") or []):        # 통장 이름(게임 속 글자)은 크기 안 바뀜
+                                _q = os.path.join(IMG_DIR_LAP, _f)
+                                if os.path.isfile(_q):
+                                    templates[_f] = imread_gray(_q)
+                            _ai = _recv.get("also_img")
+                            _q = os.path.join(IMG_DIR_LAP, _ai) if _ai else ""
+                            if _q and os.path.isfile(_q):                # 선택 대상 칸 이름(화면 글자) → 1배로 줄임
+                                _t = imread_gray(_q)
+                                templates[_ai] = cv2.resize(_t, None, fx=1 / _K, fy=1 / _K, interpolation=cv2.INTER_AREA)
                         try:
                             with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
                                 f.write(time.strftime("%H:%M:%S ") + f"🔁 게임 글자 {_uk:.2f}배 → 이번 계정은 "
