@@ -3851,35 +3851,6 @@
      },
      {
       "scroll": 0,
-      "memo": "입장 애니메이션 → 캐릭터 7시 방향 살짝 클릭",
-      "when": null,
-      "target": {
-       "image": "규_기준_타이틀.png",
-       "threshold": 0.9,
-       "pos": null,
-       "radius": 0,
-       "offset_x": 319,
-       "offset_y": 271
-      },
-      "unless": [],
-      "use_click_at": false,
-      "click_at": null,
-      "hold_key": "",
-      "hold_sec": 1.0,
-      "clicks": 1,
-      "cooldown": 3,
-      "finish": false,
-      "max_tries": 0,
-      "fallback_at": null,
-      "fallback_use_walk": false,
-      "fallback_times": 2,
-      "max_fires": 2,
-      "after_rule": "",
-      "idle_after": 6,
-      "before_rule": "출석 보상 창 → 닫기(ESC)"
-     },
-     {
-      "scroll": 0,
       "memo": "ewfw 선택됨인데 거래 메뉴 없음 → ewfw 다시 클릭",
       "when": {
        "image": "s2_ewfw대상.png",

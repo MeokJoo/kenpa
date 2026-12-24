@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "136.3"
+APP_VERSION = "136.4"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -4808,12 +4808,11 @@ class ImageMacroApp:
             # 왼쪽 위 초상화의 레벨 '80'이 보이면 = 애니메이션 없음(또는 끝남) → 안 누름
             _K8 = float(lap_info().get("k", LAP_K)) if LAPTOP and lap_info() else 1.0
             _t80 = imread_gray(img_path("규_HUD레벨80.png")) if img_exists("규_HUD레벨80.png") else None
-            if _t80 is not None and _K8 != 1.0:
-                _t80s = [cv2.resize(_t80, None, fx=_k, fy=_k, interpolation=cv2.INTER_LINEAR)
-                         for _k in (_K8, _K8 * 0.97, _K8 * 1.03)]
-                _thr80 = 0.86
-            else:
-                _t80s, _thr80 = ([_t80] if _t80 is not None else []), 0.93
+            # 노트북 글자 크기가 1배/1.25배 어느 쪽이든 찾게 둘 다 대봄
+            _t80s = [] if _t80 is None else [
+                _t80 if _k == 1.0 else cv2.resize(_t80, None, fx=_k, fy=_k, interpolation=cv2.INTER_LINEAR)
+                for _k in sorted({1.0, 0.97, 1.03, _K8, _K8 * 0.97, _K8 * 1.03})]
+            _thr80 = 0.86
             _end = time.perf_counter() + float(s.get("timeout", 25))
             _n = 0
             _seen_hud = 0
@@ -4824,7 +4823,7 @@ class ImageMacroApp:
                 if not rc:
                     time.sleep(0.5)
                     continue
-                _box = (rc[0], rc[1], rc[0] + int(80 * _K8) + 6, rc[1] + int(140 * _K8) + 6)
+                _box = (rc[0], rc[1], rc[0] + int(100 * max(_K8, 1.0)) + 6, rc[1] + int(150 * max(_K8, 1.0)) + 6)
                 if _t80s and any(find_best_for_window(_tt, _thr80, _box, None, strict=True)[0] is not None
                                  for _tt in _t80s):
                     _seen80 += 1
@@ -4846,7 +4845,7 @@ class ImageMacroApp:
                 if _n >= int(s.get("max_clicks", 8)):
                     time.sleep(0.5)
                     continue
-                # 가운데 말고 왼쪽 위(초상화)를 눌러서 넘김 → 캐릭터가 안 움직임 (스탯창만 뜸)
+                # 가운데 말고 게임 화면 맨 왼쪽 위 구석을 눌러서 넘김 → 캐릭터가 안 움직임
                 _cx0, _cy0 = rc[0] + 8, rc[1] + 31          # 게임 화면(테두리·제목줄 뺀 곳) 왼쪽 위
                 _hh = getattr(self, "_new_client_hwnd", None)
                 if _hh and sys.platform == "win32":
@@ -4859,12 +4858,12 @@ class ImageMacroApp:
                             _cx0, _cy0 = _pt.x, _pt.y
                     except Exception:
                         pass
-                self._click(int(_cx0 + 33 * _K8), int(_cy0 + 27 * _K8), 1)
+                self._click(int(_cx0 + 4), int(_cy0 + 4), 1)
                 _n += 1
                 self._wait(1.5)
             try:
                 with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                    f.write(time.strftime("%H:%M:%S ") + f"입장 애니메이션 넘기기 (왼쪽 위 클릭): {_n}번 클릭 → "
+                    f.write(time.strftime("%H:%M:%S ") + f"입장 애니메이션 넘기기 (맨 왼쪽 위 구석 클릭): {_n}번 클릭 → "
                             + (_why or ("게임 화면 4초 유지 확인" if _seen_hud else "시간 다 됨 (다음으로)")) + "\n")
             except Exception:
                 pass
