@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "137.6"
+APP_VERSION = "137.7"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -2933,7 +2933,11 @@ class ImageMacroApp:
                         p = seen(r["when"]) if r["when"] else None
                         if r["when"] and p is None:
                             continue
-                        _blk = next((u for u in r["unless"] if seen(u) is not None), None)
+                        _ul = r["unless"]
+                        if r.get("unless_off_after") and any(n in fired_names for n in r["unless_off_after"]):
+                            # 못 올리는 상자를 건너뛰기로 함 → 상자 그림 때문에 막히던 건 무시
+                            _ul = [u for u in _ul if not str(u.get("image", "")).startswith("마_Choice")]
+                        _blk = next((u for u in _ul if seen(u) is not None), None)
                         if _blk is not None:
                             if r.get("toward") and not _dbg.get(("u", r["memo"], _blk.get("image"))):
                                 _dbg[("u", r["memo"], _blk.get("image"))] = 1
