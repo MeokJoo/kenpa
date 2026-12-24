@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "136.2"
+APP_VERSION = "136.3"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -4805,14 +4805,35 @@ class ImageMacroApp:
             # 입장 애니메이션 넘기기: 게임 화면(오른쪽 아래 소지품 버튼)이 보일 때까지 1.5초마다 클릭
             # (애니메이션이 늦게 떠도 / 한 번에 안 넘어가도 OK, 이미 게임 화면이면 안 누름)
             _hud = imread_gray(img_path("마_소지품버튼.png")) if img_exists("마_소지품버튼.png") else None
+            # 왼쪽 위 초상화의 레벨 '80'이 보이면 = 애니메이션 없음(또는 끝남) → 안 누름
+            _K8 = float(lap_info().get("k", LAP_K)) if LAPTOP and lap_info() else 1.0
+            _t80 = imread_gray(img_path("규_HUD레벨80.png")) if img_exists("규_HUD레벨80.png") else None
+            if _t80 is not None and _K8 != 1.0:
+                _t80s = [cv2.resize(_t80, None, fx=_k, fy=_k, interpolation=cv2.INTER_LINEAR)
+                         for _k in (_K8, _K8 * 0.97, _K8 * 1.03)]
+                _thr80 = 0.86
+            else:
+                _t80s, _thr80 = ([_t80] if _t80 is not None else []), 0.93
             _end = time.perf_counter() + float(s.get("timeout", 25))
             _n = 0
             _seen_hud = 0
+            _seen80 = 0
+            _why = ""
             while time.perf_counter() < _end and not self.stop_flag.is_set():
                 rc = self._new_client_rect()
                 if not rc:
                     time.sleep(0.5)
                     continue
+                _box = (rc[0], rc[1], rc[0] + int(80 * _K8) + 6, rc[1] + int(140 * _K8) + 6)
+                if _t80s and any(find_best_for_window(_tt, _thr80, _box, None, strict=True)[0] is not None
+                                 for _tt in _t80s):
+                    _seen80 += 1
+                    if _seen80 >= 2:         # 두 번 연속 보이면 확실 → 애니메이션 클릭 안 함
+                        _why = "왼쪽 위 80 보임"
+                        break
+                    time.sleep(0.3)
+                    continue
+                _seen80 = 0
                 if _hud is not None and find_best_for_window(_hud, 0.95, rc, None, strict=True)[0] is not None:
                     # 게임 화면이 잠깐 보였다가 애니메이션이 시작될 수 있음 → 4초 동안 계속 보여야 끝
                     if not _seen_hud:
@@ -4825,14 +4846,26 @@ class ImageMacroApp:
                 if _n >= int(s.get("max_clicks", 8)):
                     time.sleep(0.5)
                     continue
-                self._click(int(rc[0] + (rc[2] - rc[0]) * s["rel"][0]),
-                            int(rc[1] + (rc[3] - rc[1]) * s["rel"][1]), 1)
+                # 가운데 말고 왼쪽 위(초상화)를 눌러서 넘김 → 캐릭터가 안 움직임 (스탯창만 뜸)
+                _cx0, _cy0 = rc[0] + 8, rc[1] + 31          # 게임 화면(테두리·제목줄 뺀 곳) 왼쪽 위
+                _hh = getattr(self, "_new_client_hwnd", None)
+                if _hh and sys.platform == "win32":
+                    try:
+                        import ctypes
+                        from ctypes import wintypes
+                        _pt = wintypes.POINT(0, 0)
+                        if ctypes.windll.user32.ClientToScreen(_hh, ctypes.byref(_pt)) and \
+                                rc[0] <= _pt.x <= rc[0] + 40 and rc[1] <= _pt.y <= rc[1] + 60:
+                            _cx0, _cy0 = _pt.x, _pt.y
+                    except Exception:
+                        pass
+                self._click(int(_cx0 + 33 * _K8), int(_cy0 + 27 * _K8), 1)
                 _n += 1
                 self._wait(1.5)
             try:
                 with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                    f.write(time.strftime("%H:%M:%S ") + f"입장 애니메이션 넘기기: {_n}번 클릭 → "
-                            + ("게임 화면 4초 유지 확인" if _seen_hud else "시간 다 됨 (다음으로)") + "\n")
+                    f.write(time.strftime("%H:%M:%S ") + f"입장 애니메이션 넘기기 (왼쪽 위 클릭): {_n}번 클릭 → "
+                            + (_why or ("게임 화면 4초 유지 확인" if _seen_hud else "시간 다 됨 (다음으로)")) + "\n")
             except Exception:
                 pass
             return True
