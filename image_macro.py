@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "138"
+APP_VERSION = "138.1"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -6404,13 +6404,58 @@ class ImageMacroApp:
         threading.Thread(target=self._hunt_run, daemon=True).start()
 
     def _hunt_run(self):
+        """F8 누를 때까지 계속: 서버 기다림 → 본케(악몽) 접속 → 포자림 이동 → AUTO → 1분마다 지켜봄
+        · 게임 창이 꺼지면(점검·튕김) → 처음부터 다시
+        · 포자림이 아니게 되면(죽어서 마을 등) → 다시 이동 + AUTO"""
         log = self._srv_log
         try:
             acc = self._hunt_account()
-            log(f"🗡 본케 사냥 시작: {acc['id']}")
-            # 1) 서버 온라인 기다리기 (점검 중이면 30초마다 접속기 ↻)
+            log(f"🗡 본케 사냥 시작: {acc['id']} (F8 누를 때까지 계속 지켜봄)")
+            while not self.stop_flag.is_set():
+                if not self._hunt_once(acc, log):
+                    if not self._wait(60):
+                        return
+                    continue
+                self.ui(lambda: self.set_status("🗡 본케: 알비노 분지(포자림) AUTO 중 · 지켜보는 중 (F8 정지)", "#55efc4"))
+                miss = 0
+                while not self.stop_flag.is_set():
+                    if not self._wait(60):
+                        return
+                    if not self._hunt_alive():
+                        log("🔌 본케 게임 창이 꺼짐 (점검·튕김) → 서버 확인부터 다시")
+                        self._last_login_hwnd = None
+                        break
+                    if self._hunt_find("본_알비노분지.png", 0.74, (1250, 240, 1461, 300)):
+                        miss = 0
+                        continue
+                    miss += 1
+                    if miss >= 3:
+                        log("⚠ 3분째 알비노 분지가 아님 (죽었거나 다른 곳) → 다시 이동")
+                        miss = 0
+                        if self._hunt_move(log):
+                            log("✅ 다시 알비노 분지(포자림) · AUTO 켬")
+        except Exception as e:
+            log(f"⚠ 본케 사냥 오류: {e}"[:200])
+        finally:
+            self.running = False
+            self.ui(lambda: self.set_status("정지됨", "#dfe6e9"))
+
+    def _hunt_alive(self):
+        h = getattr(self, "_last_login_hwnd", None)
+        if not h or sys.platform != "win32":
+            return False
+        try:
+            import ctypes
+            return bool(ctypes.windll.user32.IsWindow(h))
+        except Exception:
+            return False
+
+    def _hunt_once(self, acc, log):
+        """서버 온라인 기다리기 → 본케 접속(이미 켜져 있으면 건너뜀) → 포자림 이동 + AUTO"""
+        if not self._hunt_alive():
             t0 = time.time()
             waited = False
+            last_note = 0
             while not self.stop_flag.is_set():
                 st = self._server_online(True)
                 if st:
@@ -6418,45 +6463,40 @@ class ImageMacroApp:
                 waited = True
                 left = int(time.time() - t0)
                 self.ui(lambda l=left: self.set_status(f"🗡 서버 기다리는 중 ({l // 60}분 {l % 60}초, F8 정지)", "#ffeaa7"))
-                if left % 300 < 30:
+                if time.time() - last_note >= 300:
+                    last_note = time.time()
                     log(f"⏳ 서버 온라인 아님 ({left // 60}분째)" + (" · 접속기를 못 찾음" if st is None else ""))
                 if not self._wait(30):
-                    return
+                    return False
             if self.stop_flag.is_set():
-                return
+                return False
             if waited:
                 log("✅ 서버 온라인 → 3분 뒤 본케 접속 (막 켜진 직후 로그인 실패 방지)")
                 if not self._wait(180):
-                    return
-            # 2) 본케 접속 (통장 켜던 방식 그대로)
+                    return False
             cfg = getattr(self, "_last_cfg", None) or {"game_keys": False, "step_gap": 0.5, "name_len": 8}
             ok = False
             for k in range(6):
                 if self.stop_flag.is_set():
-                    return
+                    return False
                 self._last_login_hwnd = None
-                if self._recv_login(acc, cfg, None):
+                if self._recv_login(acc, cfg, None) and self._hunt_alive():
                     ok = True
                     break
                 self._close_new_client()
                 self._dismiss_error_popups()
                 log(f"본케 접속 {k + 1}번째 실패 → 1분 뒤 다시")
                 if not self._wait(60):
-                    return
+                    return False
             if not ok:
-                log("⚠ 본케 접속 6번 실패 → 멈춤")
-                return
+                log("⚠ 본케 접속 6번 실패 → 1분 뒤 서버 확인부터 다시")
+                return False
             log("✅ 본케 접속됨 → 사냥터로 이동")
-            # 3) 사냥터 이동 + AUTO
-            if self._hunt_move(log):
-                log("✅ 알비노 분지(포자림) 도착 · AUTO 켬 → 본케 사냥 끝")
-                self.ui(lambda: self.set_status("🗡 본케: 알비노 분지(포자림) AUTO 중", "#55efc4"))
-            else:
-                log("⚠ 사냥터 이동을 끝까지 못 함 → 실행기록·막힘기록 확인")
-        except Exception as e:
-            log(f"⚠ 본케 사냥 오류: {e}"[:200])
-        finally:
-            self.running = False
+        if self._hunt_move(log):
+            log("✅ 알비노 분지(포자림) 도착 · AUTO 켬")
+            return True
+        log("⚠ 사냥터 이동을 끝까지 못 함 → 1분 뒤 다시")
+        return False
 
     def _hunt_client(self):
         """본케 게임 화면(테두리·제목줄 뺀 곳) 왼쪽 위 x,y 와 가로·세로"""
