@@ -4279,7 +4279,7 @@
    "max_minutes": 8,
    "after_click": 0.4,
    "confirm_sec": 0.5,
-   "start_delay": 3,
+   "start_delay": 0,
    "roi_anchor": "규_기준_타이틀.png",
    "roi_box": [
     -70,

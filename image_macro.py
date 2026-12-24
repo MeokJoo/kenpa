@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "136.4"
+APP_VERSION = "136.5"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -4772,7 +4772,32 @@ class ImageMacroApp:
                     except Exception:
                         pass
                 self._place_failed = not self._place_new_client(_lgp)
-            return self._run_smart(s, templates)
+            # 이 계정 게임 글자 크기(왼쪽 위 80으로 잰 것)가 '노트북용/데스크탑용' 설정과 다르면 → 이번 규칙만 맞는 쪽 그림으로
+            _uk = getattr(self, "_ui80_k", None)
+            _prev_lap = LAPTOP
+            if _uk and lap_info():
+                _K = float(lap_info().get("k", LAP_K))
+                _want = abs(_uk - _K) < abs(_uk - 1.0)
+                if _want != LAPTOP:
+                    _base = next((st for st in self.steps if st.get("type") == "smart"
+                                  and st.get("memo") == s.get("memo")), None)
+                    if _base is not None:
+                        set_laptop(_want)
+                        s = lap_transform_steps([_base])[0] if _want else json.loads(json.dumps(_base))
+                        templates = dict(templates)
+                        for _, _f, _ in step_images(s):
+                            if _f and img_exists(_f):
+                                templates[_f] = imread_gray(img_path(_f))
+                        try:
+                            with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                                f.write(time.strftime("%H:%M:%S ") + f"🔁 게임 글자 {_uk:.2f}배 → 이번 계정은 "
+                                        + ("노트북용" if _want else "데스크탑용") + " 그림으로 규칙 진행\n")
+                        except Exception:
+                            pass
+            try:
+                return self._run_smart(s, templates)
+            finally:
+                set_laptop(_prev_lap)
         if t == "touch_new":
             def _lg2(m):
                 try:
@@ -4809,10 +4834,12 @@ class ImageMacroApp:
             _K8 = float(lap_info().get("k", LAP_K)) if LAPTOP and lap_info() else 1.0
             _t80 = imread_gray(img_path("규_HUD레벨80.png")) if img_exists("규_HUD레벨80.png") else None
             # 노트북 글자 크기가 1배/1.25배 어느 쪽이든 찾게 둘 다 대봄
+            _ks80 = sorted({1.0, 0.97, 1.03, LAP_K, LAP_K * 0.97, LAP_K * 1.03, _K8, _K8 * 0.97, _K8 * 1.03})
             _t80s = [] if _t80 is None else [
                 _t80 if _k == 1.0 else cv2.resize(_t80, None, fx=_k, fy=_k, interpolation=cv2.INTER_LINEAR)
-                for _k in sorted({1.0, 0.97, 1.03, _K8, _K8 * 0.97, _K8 * 1.03})]
+                for _k in _ks80]
             _thr80 = 0.86
+            self._ui80_k = None
             _end = time.perf_counter() + float(s.get("timeout", 25))
             _n = 0
             _seen_hud = 0
@@ -4824,8 +4851,9 @@ class ImageMacroApp:
                     time.sleep(0.5)
                     continue
                 _box = (rc[0], rc[1], rc[0] + int(100 * max(_K8, 1.0)) + 6, rc[1] + int(150 * max(_K8, 1.0)) + 6)
-                if _t80s and any(find_best_for_window(_tt, _thr80, _box, None, strict=True)[0] is not None
-                                 for _tt in _t80s):
+                _sc80 = [find_best_for_window(_tt, 0.5, _box, None, strict=True)[2] for _tt in _t80s]
+                if _sc80 and max(_sc80) >= _thr80:
+                    self._ui80_k = _ks80[_sc80.index(max(_sc80))]     # 이 계정 게임 글자 크기 (1배 / 1.25배)
                     _seen80 += 1
                     if _seen80 >= 2:         # 두 번 연속 보이면 확실 → 애니메이션 클릭 안 함
                         _why = "왼쪽 위 80 보임"
@@ -4864,7 +4892,8 @@ class ImageMacroApp:
             try:
                 with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
                     f.write(time.strftime("%H:%M:%S ") + f"입장 애니메이션 넘기기 (맨 왼쪽 위 구석 클릭): {_n}번 클릭 → "
-                            + (_why or ("게임 화면 4초 유지 확인" if _seen_hud else "시간 다 됨 (다음으로)")) + "\n")
+                            + (_why or ("게임 화면 4초 유지 확인" if _seen_hud else "시간 다 됨 (다음으로)"))
+                            + (f" · 게임 글자 {self._ui80_k:.2f}배" if getattr(self, "_ui80_k", None) else "") + "\n")
             except Exception:
                 pass
             return True
