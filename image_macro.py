@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "137.8"
+APP_VERSION = "138"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -1341,6 +1341,8 @@ class ImageMacroApp:
         ttk.Button(sf3, text="📂 캡처폴더", command=self.open_capture_dir).pack(side="left", padx=2)
         ttk.Button(sf3, text="🖥 화면세팅", command=self.layout_setup).pack(side="left", padx=2)
         ttk.Button(sf3, text="🏦 통장 계정", command=self._ask_recv_account).pack(side="left", padx=2)
+        ttk.Button(sf3, text="🗡 본케 계정", command=self._ask_hunt_account).pack(side="left", padx=2)
+        ttk.Button(sf3, text="🗡 본케 사냥", command=self.start_hunt).pack(side="left", padx=2)
         ttk.Button(sf3, text="🧪 복구 시험", command=self._recover_test).pack(side="left", padx=2)
         try:
             self._chain_on = open(os.path.join(BASE_DIR, "자동연결.txt"), encoding="utf-8").read().strip() != "꺼짐"
@@ -6301,6 +6303,7 @@ class ImageMacroApp:
                 return False
             time.sleep(cfg.get("step_gap", 0.5))
         h = getattr(self, "_client_hwnd", None) or getattr(self, "_new_client_hwnd", None)
+        self._last_login_hwnd = h          # 본케 사냥: 방금 켠 창
         if pos and h and sys.platform == "win32":
             try:
                 import ctypes
@@ -6356,6 +6359,240 @@ class ImageMacroApp:
                 return False
         self._srv_log("⚠ 받는 캐릭터를 8번 켜 봤지만 실패 → 그래도 계속")
         return False
+
+    # ===================== 본케 사냥: 서버 온라인 → 본케 접속 → 하딘의 텔레포트 → 알비노 분지(포자림) → AUTO =====================
+    HUNT_REF_W = 1461          # 본_*.png 그림을 딴 게임 화면 가로 (창 크기가 달라도 이 비율로 맞춰 찾음)
+
+    def _hunt_account(self):
+        try:
+            for ln in open(os.path.join(BASE_DIR, "본케계정.txt"), encoding="utf-8"):
+                ln = ln.strip()
+                if ln and not ln.startswith("#"):
+                    a = ln.split()
+                    if len(a) >= 2:
+                        return {"id": a[0], "pw": a[1], "name": "", "no": 0}
+        except Exception:
+            pass
+        return None
+
+    def _ask_hunt_account(self):
+        """본케계정.txt 적기 (본케 아이디·비번 — 이 PC에만 저장)"""
+        from tkinter import simpledialog
+        cur = self._hunt_account() or {}
+        i = simpledialog.askstring("본케 계정", "본케 계정 아이디:", initialvalue=cur.get("id", ""), parent=self.root)
+        if not i:
+            return
+        pw = simpledialog.askstring("본케 계정", f"{i.strip()} 비밀번호:", show="*", parent=self.root)
+        if not pw:
+            return
+        with open(os.path.join(BASE_DIR, "본케계정.txt"), "w", encoding="utf-8") as f:
+            f.write("# 본케 계정 — 이 PC에만 있음\n" + f"{i.strip()} {pw.strip()}\n")
+        messagebox.showinfo("본케 계정", f"저장했습니다: {i.strip()}\n[🗡 본케 사냥]을 누르면 서버 온라인 확인 → 접속 → 알비노 분지(포자림) → AUTO",
+                            parent=self.root)
+
+    def start_hunt(self):
+        if self.running:
+            self.set_status("다른 작업이 돌고 있어요 → 정지(F8) 후 다시", "#ff7675")
+            return
+        if not self._hunt_account():
+            self._ask_hunt_account()
+            if not self._hunt_account():
+                return
+        self.stop_flag.clear()
+        self.running = True
+        self.set_status("🗡 본케 사냥 시작 (F8 정지)", "#55efc4")
+        threading.Thread(target=self._hunt_run, daemon=True).start()
+
+    def _hunt_run(self):
+        log = self._srv_log
+        try:
+            acc = self._hunt_account()
+            log(f"🗡 본케 사냥 시작: {acc['id']}")
+            # 1) 서버 온라인 기다리기 (점검 중이면 30초마다 접속기 ↻)
+            t0 = time.time()
+            waited = False
+            while not self.stop_flag.is_set():
+                st = self._server_online(True)
+                if st:
+                    break
+                waited = True
+                left = int(time.time() - t0)
+                self.ui(lambda l=left: self.set_status(f"🗡 서버 기다리는 중 ({l // 60}분 {l % 60}초, F8 정지)", "#ffeaa7"))
+                if left % 300 < 30:
+                    log(f"⏳ 서버 온라인 아님 ({left // 60}분째)" + (" · 접속기를 못 찾음" if st is None else ""))
+                if not self._wait(30):
+                    return
+            if self.stop_flag.is_set():
+                return
+            if waited:
+                log("✅ 서버 온라인 → 3분 뒤 본케 접속 (막 켜진 직후 로그인 실패 방지)")
+                if not self._wait(180):
+                    return
+            # 2) 본케 접속 (통장 켜던 방식 그대로)
+            cfg = getattr(self, "_last_cfg", None) or {"game_keys": False, "step_gap": 0.5, "name_len": 8}
+            ok = False
+            for k in range(6):
+                if self.stop_flag.is_set():
+                    return
+                self._last_login_hwnd = None
+                if self._recv_login(acc, cfg, None):
+                    ok = True
+                    break
+                self._close_new_client()
+                self._dismiss_error_popups()
+                log(f"본케 접속 {k + 1}번째 실패 → 1분 뒤 다시")
+                if not self._wait(60):
+                    return
+            if not ok:
+                log("⚠ 본케 접속 6번 실패 → 멈춤")
+                return
+            log("✅ 본케 접속됨 → 사냥터로 이동")
+            # 3) 사냥터 이동 + AUTO
+            if self._hunt_move(log):
+                log("✅ 알비노 분지(포자림) 도착 · AUTO 켬 → 본케 사냥 끝")
+                self.ui(lambda: self.set_status("🗡 본케: 알비노 분지(포자림) AUTO 중", "#55efc4"))
+            else:
+                log("⚠ 사냥터 이동을 끝까지 못 함 → 실행기록·막힘기록 확인")
+        except Exception as e:
+            log(f"⚠ 본케 사냥 오류: {e}"[:200])
+        finally:
+            self.running = False
+
+    def _hunt_client(self):
+        """본케 게임 화면(테두리·제목줄 뺀 곳) 왼쪽 위 x,y 와 가로·세로"""
+        h = getattr(self, "_last_login_hwnd", None)
+        if not h or sys.platform != "win32":
+            return None
+        try:
+            import ctypes
+            from ctypes import wintypes
+            r = wintypes.RECT()
+            pt = wintypes.POINT(0, 0)
+            if not ctypes.windll.user32.GetClientRect(h, ctypes.byref(r)):
+                return None
+            ctypes.windll.user32.ClientToScreen(h, ctypes.byref(pt))
+            return pt.x, pt.y, r.right - r.left, r.bottom - r.top
+        except Exception:
+            return None
+
+    def _hunt_find(self, name, thr=0.8, box=None):
+        """본_그림을 본케 화면에서 찾기 (창 크기에 맞춰 크기 바꿔서). box = 1461 기준 (x0,y0,x1,y1)"""
+        c = self._hunt_client()
+        if not c or not img_exists(name):
+            return None
+        x0, y0, w, hh = c
+        k = w / float(self.HUNT_REF_W)
+        t = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR, name), np.uint8), cv2.IMREAD_GRAYSCALE)
+        if box:
+            rect = (int(x0 + box[0] * k), int(y0 + box[1] * k), int(x0 + box[2] * k), int(y0 + box[3] * k))
+        else:
+            rect = (x0, y0, x0 + w, y0 + hh)
+        best = None
+        for f in (1.0, 0.97, 1.03, 0.94, 1.06):
+            tt = cv2.resize(t, None, fx=k * f, fy=k * f, interpolation=cv2.INTER_AREA if k * f < 1 else cv2.INTER_LINEAR)
+            x, y, v = find_best_for_window(tt, 0.3, rect, None, strict=True)
+            if x is not None and (best is None or v > best[2]):
+                best = (x, y, v)
+        return (best[0], best[1]) if best and best[2] >= thr else None
+
+    def _hunt_at(self, rx, ry):
+        """1461 기준 자리 → 화면 좌표"""
+        c = self._hunt_client()
+        if not c:
+            return None
+        k = c[2] / float(self.HUNT_REF_W)
+        return int(c[0] + rx * k), int(c[1] + ry * k)
+
+    def _hunt_wait(self, name, sec, thr=0.8, box=None):
+        end = time.perf_counter() + sec
+        while time.perf_counter() < end and not self.stop_flag.is_set():
+            p = self._hunt_find(name, thr, box)
+            if p:
+                return p
+            time.sleep(0.4)
+        return None
+
+    def _hunt_move(self, log):
+        if not self._hunt_client():
+            log("⚠ 본케 게임 창을 못 찾음")
+            return False
+        self._new_client_hwnd = self._last_login_hwnd
+        for _try in range(3):
+            if self.stop_flag.is_set():
+                return False
+            # 이미 도착해 있으면 AUTO만
+            if self._hunt_find("본_알비노분지.png", 0.74, (1250, 240, 1461, 300)):
+                log("이미 알비노 분지 → AUTO만 누름")
+                break
+            # ① 미니맵 → 지도
+            if not self._hunt_find("본_지도제목.png", 0.85, (1100, 0, 1461, 100)):
+                p = self._hunt_at(1350, 180)
+                self._click(p[0], p[1], 1)
+                log("▶ 미니맵 클릭 → 지도 열기")
+                if not self._hunt_wait("본_지도제목.png", 6, 0.85, (1100, 0, 1461, 100)):
+                    log("  지도가 안 열림 → 다시")
+                    try:
+                        self._tap(keyboard.Key.esc)
+                    except Exception:
+                        pass
+                    time.sleep(1.0)
+                    continue
+            # ② 하딘의 텔레포트 탭
+            if not self._hunt_find("본_하딘탭켜짐.png", 0.9, (550, 95, 800, 150)):
+                p = self._hunt_find("본_하딘탭.png", 0.8, (550, 95, 800, 150)) or self._hunt_at(675, 121)
+                self._click(p[0], p[1], 1)
+                log("▶ 하딘의 텔레포트 탭")
+                time.sleep(1.2)
+            # ③ 알비노 분지 (포자림) 고르기: 즐겨찾기 목록 → 칸을 하나씩 눌러 위쪽 제목이 '알비노 분지 (포자림)'인지 확인
+            found = bool(self._hunt_find("본_포자림제목.png", 0.85, (300, 160, 800, 230)))
+            if not found:
+                p = self._hunt_find("본_즐겨찾기목록.png", 0.8, (0, 700, 300, 800))
+                if p:
+                    self._click(p[0], p[1], 1)
+                    log("▶ 즐겨찾기 목록 보기")
+                    time.sleep(1.2)
+            for page in range(5):
+                if found or self.stop_flag.is_set():
+                    break
+                for sy in (251, 336, 421, 506, 591, 676):
+                    p = self._hunt_at(150, sy)
+                    self._click(p[0], p[1], 1)
+                    time.sleep(0.8)
+                    if self._hunt_find("본_포자림제목.png", 0.85, (300, 160, 800, 230)):
+                        found = True
+                        log(f"▶ 목록에서 '알비노 분지 (포자림)' 고름")
+                        break
+                if not found:
+                    a, b = self._hunt_at(150, 650), self._hunt_at(150, 230)   # 목록을 위로 끌어서 다음 칸들
+                    self.ms.position = a
+                    time.sleep(0.1)
+                    self.ms.press(mouse.Button.left)
+                    for i in range(1, 11):
+                        self.ms.position = (a[0], int(a[1] + (b[1] - a[1]) * i / 10))
+                        time.sleep(0.03)
+                    self.ms.release(mouse.Button.left)
+                    time.sleep(0.8)
+            if not found:
+                log("  '알비노 분지 (포자림)'을 목록에서 못 찾음 → 지도 닫고 다시")
+                p = self._hunt_at(1410, 51)
+                self._click(p[0], p[1], 1)
+                time.sleep(1.0)
+                continue
+            # ④ 이동하기
+            p = self._hunt_find("본_이동하기.png", 0.8, (1000, 690, 1461, 800)) or self._hunt_at(1209, 749)
+            self._click(p[0], p[1], 1)
+            log("▶ 이동하기")
+            if self._hunt_wait("본_알비노분지.png", 30, 0.74, (1250, 240, 1461, 300)):
+                break
+            log("  도착 확인이 안 됨 → 다시")
+        else:
+            return False
+        # ⑤ AUTO
+        time.sleep(2.0)
+        p = self._hunt_find("본_AUTO.png", 0.75, (1100, 550, 1300, 720)) or self._hunt_at(1203, 636)
+        self._click(p[0], p[1], 1)
+        log("▶ AUTO 누름")
+        return True
 
     def _ask_recv_account(self):
         """받는계정.txt 적기 (통장 계정 아이디·비번)"""
