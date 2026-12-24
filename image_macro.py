@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "137.4"
+APP_VERSION = "137.5"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -4564,16 +4564,18 @@ class ImageMacroApp:
             return True          # Lv80 계정 → Lv1 전용 단계 건너뜀
         if t == "hud_lv_check":
             # 게임 들어간 뒤 왼쪽 위 초상화의 레벨 숫자가 '80'인지 한 번 더 확인 (캐릭터 선택 화면 판단이 틀렸을 때 대비)
+            if getattr(self, "_lv80", False) or getattr(self, "_ui80_k", None):
+                return True          # 이미 Lv80으로 앎 / 애니메이션 단계에서 80을 봄 → 기다리지 않고 바로 다음
             if img_exists("규_HUD레벨80.png"):
                 _t = imread_gray(img_path("규_HUD레벨80.png"))
                 # 노트북은 게임 글자(UI)가 1.25배 → 레벨 숫자 그림도 키워서 찾음
                 _K = float(lap_info().get("k", LAP_K)) if LAPTOP and lap_info() else 1.0
-                if _K != 1.0:
-                    _ts = [cv2.resize(_t, None, fx=_k, fy=_k, interpolation=cv2.INTER_LINEAR) for _k in (_K, _K * 0.97, _K * 1.03)]
-                    _thr = 0.86
-                else:
-                    _ts, _thr = [_t], 0.93
-                _end = time.perf_counter() + float(s.get("timeout", 10))
+                # 1배·1.25배 둘 다 대봄 (노트북 글자 크기가 바뀌어도)
+                _ts = [_t] + [cv2.resize(_t, None, fx=_k, fy=_k, interpolation=cv2.INTER_LINEAR)
+                              for _k in (LAP_K, LAP_K * 0.97, LAP_K * 1.03)]
+                _thr = 0.86
+                _K = max(_K, LAP_K)
+                _end = time.perf_counter() + min(float(s.get("timeout", 4)), 4.0)
                 found = False
                 while time.perf_counter() < _end and not self.stop_flag.is_set():
                     rc = self._new_client_rect()

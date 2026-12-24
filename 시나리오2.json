@@ -224,7 +224,7 @@
   },
   {
    "type": "hud_lv_check",
-   "timeout": 10,
+   "timeout": 4,
    "memo": "게임 화면 왼쪽 위 레벨이 80인지 다시 확인"
   },
   {
