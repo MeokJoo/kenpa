@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "139.5"
+APP_VERSION = "139.6"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -2563,6 +2563,7 @@ class ImageMacroApp:
         _dbg = {}                  # 걷기 규칙이 왜 안 움직였는지 한 번씩만 기록
         recent_fires = []          # (시각, 규칙 이름) — 같은 버튼만 계속 누르는지 보기
         kill_burst_rules = [r for r in always_rules if r.get("kill_burst")]
+        name_cnt = {}                 # 규칙 이름별 눌린 횟수
         fired_names = set()
         also_block = {}
         tries = {}
@@ -2963,6 +2964,12 @@ class ImageMacroApp:
                         if r.get("shared_cd") and \
                                 time.perf_counter() - fired_time.get(r["memo"], -1e9) < float(r.get("cooldown", 0)):
                             continue        # 같은 이름 규칙(그림만 다른 것)끼리 쿨타임 같이 씀
+                        if r.get("need_count") and \
+                                name_cnt.get(r["need_count"][0], 0) < int(r["need_count"][1]):
+                            continue    # 그 규칙이 n번 눌린 뒤에만 (예: 30000 다이아 4개 다 쓴 뒤 소지품 닫기)
+                        if r.get("skip_count") and \
+                                name_cnt.get(r["skip_count"][0], 0) >= int(r["skip_count"][1]):
+                            continue    # 그 규칙이 n번 눌렸으면 이제 안 함 (예: 다이아 4개 다 씀)
                         if r.get("after_order"):
                             _oa, _ob = r["after_order"][:2]
                             if _oa not in fired_time or fired_time.get(_ob, 0) <= fired_time.get(_oa, 0):
@@ -3155,6 +3162,7 @@ class ImageMacroApp:
                             self._tele_here = True      # 지도에 '지저성 마을'이 떠 있음 = 이미 여기 → 이동 안 함
                         fired_count[rid] = fired_count.get(rid, 0) + 1
                         fired_names.add(r["memo"])
+                        name_cnt[r["memo"]] = name_cnt.get(r["memo"], 0) + 1
                         for _mk in r.get("marks", []) or []:
                             fired_names.add(_mk)          # 이 규칙이 실행되면 다른 규칙도 '실행됨'으로 침
                         if "출석 보상 창" in r["memo"]:
