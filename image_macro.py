@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "139.2"
+APP_VERSION = "139.3"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -427,6 +427,20 @@ def acc_table_load():
         if _m:
             head[_i] = f"{int(_m.group(1)):02d}/{int(_m.group(2)):02d}"
     body = [r + [""] * (len(head) - len(r)) for r in body]
+    # 같은 이름 칸이 두 개(엑셀 '12월 25일' + 매크로 '12/25') → 하나로 합침 (하나라도 Y면 Y)
+    if len(set(head)) != len(head):
+        keep_i, seen = [], {}
+        for _i, _h in enumerate(head):
+            if _h in seen:
+                j = seen[_h]
+                for r in body:
+                    if str(r[_i]).strip().upper() == "Y" or not str(r[j]).strip():
+                        r[j] = r[_i]
+            else:
+                seen[_h] = _i
+                keep_i.append(_i)
+        head = [head[i] for i in keep_i]
+        body = [[r[i] for i in keep_i] for r in body]
     return head, _acc_merge(head, body)
 
 
@@ -3952,7 +3966,8 @@ class ImageMacroApp:
                             if t.startswith("리니지M"):
                                 r = wintypes.RECT()
                                 u.GetWindowRect(h, ctypes.byref(r))
-                                if r.right - r.left > 300 and r.bottom - r.top > 200:
+                                # 작아진 창(해상도가 작게 저장된 계정, 가로 400 정도)도 잡히게 작은 기준
+                                if r.right - r.left > 150 and r.bottom - r.top > 80:
                                     wins.append((r.left, r.top, r.right, r.bottom, h, t))
                     return True
                 u.EnumWindows(cb, 0)
