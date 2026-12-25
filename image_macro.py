@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "138.4"
+APP_VERSION = "138.5"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -3817,9 +3817,11 @@ class ImageMacroApp:
         if not res["ok"]:
             return
 
+        hunting = bool(getattr(self, "_hunting", False))
+
         def work():
             try:
-                if self.running and not getattr(self, "_recovering", False):
+                if self.running and not getattr(self, "_recovering", False) and not hunting:
                     # 하던 계정은 끝까지 하고 멈춤 (중간에 끊으면 그 계정 게임 창이 남아 창이 3개 됨)
                     self._upd_pending = True
                     self.ui(lambda: self.status.set("업데이트: 지금 계정 끝나면 업데이트 (최대 10분)"))
@@ -3833,10 +3835,11 @@ class ImageMacroApp:
                     while self.running and time.time() < end:
                         time.sleep(0.5)
                 self._upd_pending = False
-                try:
-                    self._ensure_prev_closed()        # 하던 계정 게임 창은 끄고 (다시 켜면 다음 계정부터)
-                except Exception:
-                    pass
+                if not hunting:
+                    try:
+                        self._ensure_prev_closed()        # 하던 계정 게임 창은 끄고 (다시 켜면 다음 계정부터)
+                    except Exception:
+                        pass
                 rc, out = self._git("reset", "-q", "--hard", "origin/main")
                 if rc != 0:
                     self.ui(lambda: messagebox.showerror("매클 업데이트", "업데이트 실패 (git). 업데이트.bat 으로 해 주세요."))
@@ -3849,7 +3852,9 @@ class ImageMacroApp:
                 args = [sys.executable, os.path.abspath(__file__)]
                 if getattr(self, "cur_path", None):
                     args.append(self.cur_path)
-                if was:
+                if hunting:
+                    args.append("--hunt")             # 본케 사냥 중이었음 → 다시 켜면 본케 사냥 이어서 (시나리오2 X)
+                elif was:
                     args.append("--autostart")
                 self.ui(lambda: self._restart(args))
             except Exception as e:
@@ -6192,7 +6197,8 @@ class ImageMacroApp:
         except Exception:
             pass
         try:
-            if self.running and not getattr(self, "_srv_flag", False) and not getattr(self, "_recovering", False):
+            if self.running and not getattr(self, "_srv_flag", False) and not getattr(self, "_recovering", False) \
+                    and not getattr(self, "_hunting", False):
                 hung = [h for h in self._list_lineage_hwnds() if self._is_hung(h)]
                 self._hung_n = (getattr(self, "_hung_n", 0) + 1) if hung else 0
                 if self._hung_n >= 3:
@@ -6407,6 +6413,7 @@ class ImageMacroApp:
                 return
         self.stop_flag.clear()
         self.running = True
+        self._hunting = True
         self.set_status("🗡 본케 사냥 시작 (F8 정지)", "#55efc4")
         threading.Thread(target=self._hunt_run, daemon=True).start()
 
@@ -6432,6 +6439,15 @@ class ImageMacroApp:
                         log("🔌 본케 게임 창이 꺼짐 (점검·튕김) → 서버 확인부터 다시")
                         self._last_login_hwnd = None
                         break
+                    try:
+                        _dc = self._disconnect_seen()
+                    except Exception:
+                        _dc = False
+                    if _dc:
+                        log("🔌 '접속이 끊겼습니다' 보임 → 본케 창 끄고 서버 확인부터 다시")
+                        self._hunt_close()
+                        self._dismiss_error_popups()
+                        break
                     if self._hunt_find("본_알비노분지.png", 0.74, (1250, 240, 1461, 300)):
                         miss = 0
                         continue
@@ -6445,6 +6461,7 @@ class ImageMacroApp:
             log(f"⚠ 본케 사냥 오류: {e}"[:200])
         finally:
             self.running = False
+            self._hunting = False
             self.ui(lambda: self.set_status("정지됨", "#dfe6e9"))
 
     def _hunt_alive(self):
@@ -6761,19 +6778,19 @@ class ImageMacroApp:
                     time.sleep(1.0)
                     continue
             # ② 하딘의 텔레포트 탭
-            if not self._hunt_find("본_하딘탭켜짐.png", 0.9, (550, 95, 800, 150)):
-                p = self._hunt_find("본_하딘탭.png", 0.8, (550, 95, 800, 150)) or self._hunt_at(675, 121)
-                self._click(p[0], p[1], 1)
-                log("▶ 하딘의 텔레포트 탭")
-                time.sleep(1.2)
+            # (켜진 탭·꺼진 탭 그림이 밝기만 달라서 구별이 안 됨 → 항상 누름. 이미 켜져 있어도 문제없음)
+            self._hunt_front()
+            p = self._hunt_find("본_하딘탭.png", 0.75, (550, 95, 800, 150)) or self._hunt_at(675, 121)
+            self._click(p[0], p[1], 1)
+            log("▶ 하딘의 텔레포트 탭")
+            time.sleep(1.5)
             # ③ 알비노 분지 (포자림) 고르기: 즐겨찾기 목록 → 칸을 하나씩 눌러 위쪽 제목이 '알비노 분지 (포자림)'인지 확인
             found = bool(self._hunt_find("본_포자림제목.png", 0.85, (300, 160, 800, 230)))
             if not found:
-                p = self._hunt_find("본_즐겨찾기목록.png", 0.8, (0, 700, 300, 800))
-                if p:
-                    self._click(p[0], p[1], 1)
-                    log("▶ 즐겨찾기 목록 보기")
-                    time.sleep(1.2)
+                p = self._hunt_find("본_즐겨찾기목록.png", 0.75, (0, 700, 300, 800)) or self._hunt_at(152, 750)
+                self._click(p[0], p[1], 1)
+                log("▶ 즐겨찾기 목록 보기")
+                time.sleep(1.5)
             for page in range(5):
                 if found or self.stop_flag.is_set():
                     break
@@ -7765,7 +7782,9 @@ def main():
         _resume = os.path.exists(_rec) and time.time() - int(open(_rec).read().strip() or 0) < 3 * 3600
     except Exception:
         _resume = False
-    if "--autostart" in sys.argv and _resume:
+    if "--hunt" in sys.argv:
+        root.after(4000, app.start_hunt)            # 업데이트 후 다시 켬 → 본케 사냥 이어서
+    elif "--autostart" in sys.argv and _resume:
         # 서버 복구 중에 업데이트로 다시 켬 → 복구 이어서 (창은 다시 안 끔)
         root.after(4000, lambda: threading.Thread(target=app._recover_server, kwargs={"resume": True},
                                                   daemon=True).start())
