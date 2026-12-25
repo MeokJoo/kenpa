@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "138.7"
+APP_VERSION = "138.8"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -420,6 +420,12 @@ def acc_table_load():
     if len(head) < 7 or head[6] != "마지막접속":
         head = head[:6] + ["마지막접속"] + head[6:]
         body = [(r + [""] * 6)[:6] + [""] + r[6:] for r in body]
+    # 엑셀로 열었다 저장하면 날짜 칸 이름이 '12월 25일'로 바뀜 → '12/25'로 되돌림 (안 그러면 오늘 칸을 못 찾음)
+    import re as _re
+    for _i, _h in enumerate(head):
+        _m = _re.match(r"^\s*(\d{1,2})월\s*(\d{1,2})일\s*$", _h or "")
+        if _m:
+            head[_i] = f"{int(_m.group(1)):02d}/{int(_m.group(2)):02d}"
     body = [r + [""] * (len(head) - len(r)) for r in body]
     return head, _acc_merge(head, body)
 
@@ -3620,6 +3626,9 @@ class ImageMacroApp:
             self._start_no = max(0, int(str(self.start_no_var.get()).strip()))
         except Exception:
             self._start_no = 0
+        _ln, _lid = last_no_load()
+        if _lid == "(직접지정)" and self._start_no == _ln + 1:
+            self._force_no = self._start_no          # [💾 저장]한 번호 그대로 시작
         if self.teaching:
             messagebox.showinfo("알림", "따라하기 녹화 중입니다. F7로 먼저 끝내세요.")
             return
@@ -6998,6 +7007,7 @@ class ImageMacroApp:
             return
         last_no_save(n - 1, "(직접지정)")      # 마지막 = n-1 로 저장 → 다시 켜도 n번부터 (오늘 날짜로 저장돼 새 날 순번 다시 매기기도 안 함)
         self._start_no = n
+        self._force_no = n
         self.start_no_var.set(str(n))
         self._refresh_last_no()
         try:
@@ -7049,6 +7059,25 @@ class ImageMacroApp:
             except Exception:
                 share = False
         other_out = []
+        # [💾 저장]으로 직접 정한 순번: 그 번호부터는 오늘 이미 한 계정도 다시 함 (그 번호부터 '그대로' 시작)
+        force = int(getattr(self, "_force_no", 0) or 0)
+        self._force_no = 0
+        if force > 0:
+            try:
+                _h, _b = acc_table_load()
+                _ni = _h.index("순번") if "순번" in _h else None
+                _di = _h.index("담당") if "담당" in _h else None
+                _row = next((r for r in _b if _ni is not None and _int_or(r[_ni], 0) == force), None)
+                if _row is None:
+                    _msg = f"💾 {force}번 계정이 accounts.csv에 없음 → 그 뒤 번호부터"
+                elif _di is not None and _row[_di].strip() and _row[_di].strip() != me:
+                    _msg = f"💾 {force}번({_row[1]})은 '{_row[_di].strip()}' 담당 계정이라 이 PC({me})는 안 함 → 그 뒤 {me} 담당 번호부터"
+                else:
+                    _msg = f"💾 저장한 순번 {force}번({_row[1]})부터 시작 (오늘 한 계정도 다시 함)"
+                with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                    f.write(time.strftime("%H:%M:%S ") + _msg + "\n")
+            except Exception:
+                pass
         if os.path.exists(ACCOUNTS_CSV):
             with open(ACCOUNTS_CSV, encoding="utf-8-sig") as f:
                 vi = ni = di = None
@@ -7076,8 +7105,9 @@ class ImageMacroApp:
                     if not lv and (_signup_not_done(res, self.steps) or "로그인 실패" in res):
                         skipped_bad += 1           # 가입이 안 된 계정 → 로그인 시도 안 함
                         continue
-                    if row[1] not in done_today and not acc_done_today(row[1]):
-                        _no = _int_or(row[ni], 0) if ni is not None and len(row) > ni else 0
+                    _no = _int_or(row[ni], 0) if ni is not None and len(row) > ni else 0
+                    _forced = force > 0 and _no >= force and not is_other and "로그인 실패" not in res
+                    if _forced or (row[1] not in done_today and not acc_done_today(row[1])):
                         (other_out if is_other else out).append(
                             {"id": row[1], "pw": row[2], "name": row[3] if len(row) > 3 else "",
                              "no": _no, "_ord": len(out) + len(other_out), "_other": bool(is_other)})
