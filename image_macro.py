@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "139.3"
+APP_VERSION = "139.4"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -98,6 +98,14 @@ def lap_transform_steps(steps, geom=True):
             # 노트북 다이아 받는 캐릭터(이름이 흰 글자) → 색 글자 비교 끄고 그 캐릭터 이름 그림으로
             sp["blue_text"] = False
             sp["threshold"] = float(recv.get("threshold", 0.75))
+        if sp.get("image") in ("마_다이아.png", "마_다이아선택.png", "마_사용.png", "마_인벤.png"):
+            # 소지품 30000 다이아 사용: 소지품 창은 글자 배율과 상관없이 1배일 수도 1.25배일 수도 있음
+            # → 두 크기 다 대보고, 찾는 범위는 넉넉하게 (누르는 자리 거리는 그대로)
+            sp["scales"] = [1.0, 0.97, 1.03, K, K * 0.97, K * 1.03]
+            if sp.get("area"):
+                a0, b0, a1, b1 = sp["area"]
+                sp["area"] = [max(0, a0 - 140), max(66, b0 - 60), a1 + 120, b1 + 80]
+            return
         if str(sp.get("image", "")).startswith("마_Choice"):
             # 노트북: 창 크기·게임 글자 배율이 계정마다 달라 데스크탑 '찾는 범위'가 빗나감
             # → 범위 없이 게임 창 전체에서 찾고, 1배·1.25배 둘 다 대봄 (상자는 거래창 소지품에만 보임)
