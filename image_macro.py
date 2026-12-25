@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "138.8"
+APP_VERSION = "139"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7052,12 +7052,22 @@ class ImageMacroApp:
         me = self._owner()
         # 계정나눔.txt 에 '같이' → 노트북이 PC 담당 계정도 함 (PC는 앞번호부터, 노트북은 PC 계정을 뒷번호부터)
         share = False
-        if me == "노트북":
+        allmine = False
+        if True:
+            # 지금은 PC를 안 돌림 → 노트북이 담당 상관없이 전부 순번대로 함
+            # (나중에 다시 PC와 나눠 하려면 계정나눔.txt 첫 줄에 '나눠서', PC 계정을 뒷번호부터 같이 하려면 '같이')
+            mode = ""
             try:
                 with open(os.path.join(BASE_DIR, "계정나눔.txt"), encoding="utf-8-sig") as f:
-                    share = any(l.strip().startswith("같이") for l in f if not l.strip().startswith("#"))
+                    for l in f:
+                        l = l.strip()
+                        if l and not l.startswith("#"):
+                            mode = l
+                            break
             except Exception:
-                share = False
+                mode = ""
+            share = me == "노트북" and mode.startswith("같이")
+            allmine = not (mode.startswith("같이") or mode.startswith("나눠서"))
         other_out = []
         # [💾 저장]으로 직접 정한 순번: 그 번호부터는 오늘 이미 한 계정도 다시 함 (그 번호부터 '그대로' 시작)
         force = int(getattr(self, "_force_no", 0) or 0)
@@ -7070,7 +7080,7 @@ class ImageMacroApp:
                 _row = next((r for r in _b if _ni is not None and _int_or(r[_ni], 0) == force), None)
                 if _row is None:
                     _msg = f"💾 {force}번 계정이 accounts.csv에 없음 → 그 뒤 번호부터"
-                elif _di is not None and _row[_di].strip() and _row[_di].strip() != me:
+                elif _di is not None and _row[_di].strip() and _row[_di].strip() != me and not allmine:
                     _msg = f"💾 {force}번({_row[1]})은 '{_row[_di].strip()}' 담당 계정이라 이 PC({me})는 안 함 → 그 뒤 {me} 담당 번호부터"
                 else:
                     _msg = f"💾 저장한 순번 {force}번({_row[1]})부터 시작 (오늘 한 계정도 다시 함)"
@@ -7087,7 +7097,8 @@ class ImageMacroApp:
                         ni = row.index("순번") if "순번" in row else None
                         di = row.index("담당") if "담당" in row else None
                         continue
-                    is_other = di is not None and len(row) > di and row[di].strip() and row[di].strip() != me
+                    is_other = di is not None and len(row) > di and row[di].strip() and row[di].strip() != me \
+                        and not allmine
                     if is_other and not share and row[1] not in seen:
                         seen.add(row[1])
                         other += 1                 # 다른 PC 담당 계정
@@ -7123,7 +7134,8 @@ class ImageMacroApp:
             out = out + other_out
         try:
             with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                f.write(time.strftime("%H:%M:%S ") + f"시나리오2 할 계정 {len(out)}개 ({me} 담당"
+                f.write(time.strftime("%H:%M:%S ") + f"시나리오2 할 계정 {len(out)}개 ("
+                        + (f"담당 상관없이 전부 이 PC({me})가 함" if allmine else f"{me} 담당")
                         + (f", 다른 PC 담당 {other}개 뺌" if other else "")
                         + (f", 그중 PC 담당 {len(other_out)}개 같이 함 (뒷번호부터)" if share else "")
                         + (f", {out[0]['no']}번부터" if out and out[0].get("no") else "") + ")\n")
