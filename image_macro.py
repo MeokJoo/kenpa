@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "138.3"
+APP_VERSION = "138.4"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -6652,6 +6652,17 @@ class ImageMacroApp:
                 log("▶ '화면을 터치해 주세요' → 터치")
             time.sleep(1.0)
         if not entered:
+            try:
+                c = self._hunt_client()
+                with mss.mss() as sc:
+                    im = np.array(sc.grab({"left": c[0], "top": c[1], "width": c[2], "height": c[3]}))
+                d = os.path.join(BASE_DIR, "막힘기록")
+                os.makedirs(d, exist_ok=True)
+                fn = os.path.join(d, time.strftime("%m%d_%H%M%S") + "_본케_입장하기못찾음.png")
+                cv2.imencode(".png", im[..., :3])[1].tofile(fn)
+                log(f"  화면 저장: 막힘기록\\{os.path.basename(fn)}")
+            except Exception:
+                pass
             log("⚠ 3분 동안 '입장하기'가 안 보임 → 창 닫고 다시")
             return "close"
         # 입장 애니메이션 넘기기: 게임 화면(AUTO 버튼)이 보일 때까지 맨 왼쪽 위 구석 클릭
