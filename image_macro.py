@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "139"
+APP_VERSION = "139.1"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -3629,6 +3629,13 @@ class ImageMacroApp:
         _ln, _lid = last_no_load()
         if _lid == "(직접지정)" and self._start_no == _ln + 1:
             self._force_no = self._start_no          # [💾 저장]한 번호 그대로 시작
+        try:
+            with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                f.write(time.strftime("%H:%M:%S ") + f"▶ 시작 (ver.{APP_VERSION}) · 시작 순번 칸 {self._start_no}"
+                        + (" · 💾 저장한 번호 그대로" if getattr(self, "_force_no", 0) else
+                           f" · 저장 기록: {_ln}번 {_lid}") + "\n")
+        except Exception:
+            pass
         if self.teaching:
             messagebox.showinfo("알림", "따라하기 녹화 중입니다. F7로 먼저 끝내세요.")
             return
