@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "138.5"
+APP_VERSION = "138.6"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -6450,6 +6450,7 @@ class ImageMacroApp:
                         break
                     if self._hunt_find("본_알비노분지.png", 0.74, (1250, 240, 1461, 300)):
                         miss = 0
+                        self._hunt_auto(log, quiet=True)        # 1분마다: AUTO 꺼져 있으면 다시 켬
                         continue
                     miss += 1
                     if miss >= 3:
@@ -6762,7 +6763,7 @@ class ImageMacroApp:
                 return False
             # 이미 도착해 있으면 AUTO만
             if self._hunt_find("본_알비노분지.png", 0.74, (1250, 240, 1461, 300)):
-                log("이미 알비노 분지 → AUTO만 누름")
+                log("이미 알비노 분지 → AUTO만 확인")
                 break
             # ① 미니맵 → 지도
             if not self._hunt_find("본_지도제목.png", 0.85, (1100, 0, 1461, 100)):
@@ -6827,12 +6828,48 @@ class ImageMacroApp:
             log("  도착 확인이 안 됨 → 다시")
         else:
             return False
-        # ⑤ AUTO
+        # ⑤ AUTO: 꺼져 있으면(검은 바탕) 눌러서 켜짐(주황색) 확인
         time.sleep(2.0)
-        p = self._hunt_find("본_AUTO.png", 0.75, (1100, 550, 1300, 720)) or self._hunt_at(1203, 636)
-        self._click(p[0], p[1], 1)
-        log("▶ AUTO 누름")
-        return True
+        return self._hunt_auto(log)
+
+    def _hunt_auto_pos(self):
+        return self._hunt_find("본_AUTO.png", 0.7, (1100, 550, 1300, 720)) or self._hunt_at(1203, 636)
+
+    def _hunt_auto_on(self, p=None):
+        """AUTO 버튼이 주황색(켜짐)인지: 버튼 둘레 주황색 점 비율로 판단 (꺼짐 = 검은 바탕 0%, 켜짐 ≈ 15%)"""
+        c = self._hunt_client()
+        if not c:
+            return False
+        p = p or self._hunt_auto_pos()
+        r = max(12, int(30 * c[2] / float(self.HUNT_REF_W)))
+        try:
+            with mss.mss() as sc:
+                im = np.array(sc.grab({"left": int(p[0]) - r, "top": int(p[1]) - r, "width": 2 * r, "height": 2 * r}))
+            b, g, rr = im[..., 0].astype(int), im[..., 1].astype(int), im[..., 2].astype(int)
+            m = (rr > 170) & (g > 60) & (g < 210) & (b < 120) & (rr - b > 90)
+            return float(m.mean()) >= 0.05
+        except Exception:
+            return False
+
+    def _hunt_auto(self, log, quiet=False):
+        """AUTO 꺼져 있으면 눌러서 켜기 → 켜짐(주황) 확인. 안 켜지면 최대 4번 다시 누름"""
+        for k in range(5):
+            if self.stop_flag.is_set():
+                return False
+            p = self._hunt_auto_pos()
+            if self._hunt_auto_on(p):
+                if k or not quiet:
+                    log("✅ AUTO 켜짐 (주황색)")
+                return True
+            if k == 4:
+                break
+            self._hunt_front()
+            time.sleep(0.2)
+            self._click(p[0], p[1], 1)
+            log("▶ AUTO 꺼져 있음 (검은 바탕) → 누름")
+            time.sleep(1.5)
+        log("⚠ AUTO를 5번 눌렀는데 주황색이 안 됨")
+        return False
 
     def _ask_recv_account(self):
         """받는계정.txt 적기 (통장 계정 아이디·비번)"""
