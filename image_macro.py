@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "138.2"
+APP_VERSION = "138.3"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -6460,6 +6460,11 @@ class ImageMacroApp:
     def _hunt_once(self, acc, log):
         """서버 온라인 기다리기 → 본케 접속(이미 켜져 있으면 건너뜀) → 포자림 이동 + AUTO"""
         if not self._hunt_alive():
+            h0 = self._hunt_title_hwnd()
+            if h0:
+                self._last_login_hwnd = h0
+                log("본케(악몽) 창이 이미 켜져 있음 → 접속은 건너뛰고 그 창으로 진행")
+        if not self._hunt_alive():
             t0 = time.time()
             waited = False
             last_note = 0
@@ -6487,9 +6492,12 @@ class ImageMacroApp:
                 if self.stop_flag.is_set():
                     return False
                 self._last_login_hwnd = None
-                if self._recv_login(acc, cfg, None) and self._hunt_alive():
+                r = self._hunt_login(acc, cfg, log)
+                if r and self._hunt_alive():
                     ok = True
                     break
+                if r == "close":
+                    self._hunt_close()
                 self._close_new_client()
                 self._dismiss_error_popups()
                 log(f"본케 접속 {k + 1}번째 실패 → 1분 뒤 다시")
@@ -6504,6 +6512,163 @@ class ImageMacroApp:
             return True
         log("⚠ 사냥터 이동을 끝까지 못 함 → 1분 뒤 다시")
         return False
+
+    def _hunt_title_hwnd(self):
+        """제목에 '악몽'이 들어간 리니지M 창 (본케가 이미 게임 안에 있을 때)"""
+        if sys.platform != "win32":
+            return None
+        try:
+            import ctypes
+            from ctypes import wintypes
+            u = ctypes.windll.user32
+            found = []
+
+            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            def cb(h, _l):
+                n = u.GetWindowTextLengthW(h)
+                if n and u.IsWindowVisible(h):
+                    b = ctypes.create_unicode_buffer(n + 1)
+                    u.GetWindowTextW(h, b, n + 1)
+                    if b.value.startswith("리니지M") and "악몽" in b.value:
+                        found.append(h)
+                return True
+            u.EnumWindows(cb, 0)
+            return found[0] if found else None
+        except Exception:
+            return None
+
+    def _hunt_close(self):
+        h = getattr(self, "_last_login_hwnd", None)
+        if h and sys.platform == "win32":
+            try:
+                import ctypes
+                ctypes.windll.user32.PostMessageW(h, 0x0010, 0, 0)     # WM_CLOSE
+            except Exception:
+                pass
+        self._last_login_hwnd = None
+
+    def _hunt_front(self):
+        h = getattr(self, "_last_login_hwnd", None)
+        if h and sys.platform == "win32":
+            try:
+                import ctypes
+                ctypes.windll.user32.ShowWindow(h, 9)
+                ctypes.windll.user32.SetForegroundWindow(h)
+            except Exception:
+                pass
+
+    def _hunt_login(self, acc, cfg, log):
+        """본케 접속: 접속기 로그인(시나리오2 앞부분 그대로) → 새 게임 창 잡기 →
+        '화면을 터치해 주세요' 터치 → 입장하기 → 입장 애니메이션 넘기기
+        · 창 크기는 바꾸지 않음 (어떤 크기든 그 크기에 맞춰 그림을 찾음)
+        · 반환: True 성공 / False 실패 / "close" 창은 떴는데 진행 못 함 → 창 닫고 다시"""
+        with open(os.path.join(BASE_DIR, "시나리오2.json"), encoding="utf-8") as f:
+            raw = json.load(f)["steps"]
+        steps = []
+        for st in raw:
+            st = dict(st)
+            st.pop("only_if", None)
+            if st.get("type") == "click_pos":
+                st["launcher_rel"] = True
+            steps.append(st)
+            if st.get("image") == "s2_loginfail.png":        # 로그인 결과 확인까지만 (그 뒤는 아래에서 직접)
+                break
+        last = [x for x in steps if x.get("launcher_rel")]
+        if last:
+            last[-1]["snap_before"] = True
+        templates = {}
+        for st in steps:
+            for _, fn, _ in step_images(st):
+                if fn and fn not in templates and img_exists(fn):
+                    templates[fn] = imread_gray(img_path(fn))
+        self._client_hwnd = None
+        self._new_client_hwnd = None
+        self._pre_hwnds = None
+        self._launcher_off_now()
+        pre = None
+        for st in steps:
+            if self.stop_flag.is_set():
+                return False
+            sd = dict(st)
+            if sd.get("snap_before"):
+                pre = set(self._list_lineage_hwnds())
+                sd.pop("snap_before")
+            r = self._run_step(sd, templates, cfg, acc)
+            if r == "retry" and sd.get("_err_hit") == "s2_이미실행.png":
+                h0 = self._hunt_title_hwnd()
+                if h0:
+                    self._last_login_hwnd = h0
+                    log("본케가 이미 실행 중 → 그 창으로 진행")
+                    return True
+                log("본케 계정이 이미 실행 중이라는데 '악몽' 창을 못 찾음")
+                return False
+            if r is not True:
+                log(f"본케 로그인 실패 ({st.get('memo') or st.get('image')}): {r}"[:200])
+                return False
+            time.sleep(cfg.get("step_gap", 0.5))
+        self._pre_hwnds = None
+        self._client_hwnd = None
+        pre = pre or set()
+        # 새로 뜬 게임 창 잡기 (최대 3분: 로딩이 길 수 있음)
+        log("본케 게임 창 뜨기 기다림")
+        end = time.time() + 180
+        while time.time() < end and not self.stop_flag.is_set():
+            new = [h for h in self._list_lineage_hwnds() if h not in pre]
+            if new:
+                self._last_login_hwnd = new[0]
+                break
+            time.sleep(1.0)
+        if not self._hunt_alive():
+            log("본케 게임 창이 3분 동안 안 뜸")
+            return False
+        c = self._hunt_client()
+        log(f"본케 게임 창 잡음 (게임 화면 {c[2] if c else '?'}x{c[3] if c else '?'})")
+        S2 = 800        # s2_ 그림을 딴 게임 화면 가로
+        wide = (0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2)
+        # '화면을 터치해 주세요' → 터치, 캐릭터 선택 '입장하기' 보이면 → 누름 (최대 3분)
+        entered = False
+        last_touch = 0
+        end = time.time() + 180
+        while time.time() < end and not self.stop_flag.is_set():
+            if not self._hunt_alive():
+                log("본케 게임 창이 꺼짐")
+                return False
+            p = self._hunt_find("s2_enter.png", 0.82, None, S2, wide)
+            if p:
+                self._hunt_front()
+                time.sleep(0.2)
+                self._click(p[0], p[1], 1)
+                log("▶ 입장하기 (선택돼 있는 캐릭터 = 악몽)")
+                entered = True
+                break
+            tp = (self._hunt_find("s2_touch.png", 0.75, None, S2, wide)
+                  or self._hunt_find("s2_touch2.png", 0.75, None, S2, wide))
+            if tp and time.time() - last_touch > 4:
+                c = self._hunt_client()
+                self._hunt_front()
+                time.sleep(0.2)
+                self._click(c[0] + c[2] // 2, c[1] + int(c[3] * 0.75), 1)
+                last_touch = time.time()
+                log("▶ '화면을 터치해 주세요' → 터치")
+            time.sleep(1.0)
+        if not entered:
+            log("⚠ 3분 동안 '입장하기'가 안 보임 → 창 닫고 다시")
+            return "close"
+        # 입장 애니메이션 넘기기: 게임 화면(AUTO 버튼)이 보일 때까지 맨 왼쪽 위 구석 클릭
+        time.sleep(6.0)
+        end = time.time() + 60
+        while time.time() < end and not self.stop_flag.is_set():
+            if self._hunt_find("본_AUTO.png", 0.7, (1100, 550, 1300, 720)):
+                log("✅ 게임 화면 들어옴")
+                time.sleep(1.5)
+                return True
+            c = self._hunt_client()
+            if c:
+                self._hunt_front()
+                self._click(c[0] + 4, c[1] + 4, 1)
+            time.sleep(2.0)
+        log("게임 화면 확인은 못 했지만 그대로 사냥터 이동 시도")
+        return True
 
     def _hunt_client(self):
         """본케 게임 화면(테두리·제목줄 뺀 곳) 왼쪽 위 x,y 와 가로·세로"""
@@ -6522,20 +6687,20 @@ class ImageMacroApp:
         except Exception:
             return None
 
-    def _hunt_find(self, name, thr=0.8, box=None):
-        """본_그림을 본케 화면에서 찾기 (창 크기에 맞춰 크기 바꿔서). box = 1461 기준 (x0,y0,x1,y1)"""
+    def _hunt_find(self, name, thr=0.8, box=None, ref=None, facs=(1.0, 0.97, 1.03, 0.94, 1.06)):
+        """그림을 본케 화면에서 찾기 (창 크기에 맞춰 크기 바꿔서). box = ref(기본 1461) 기준 (x0,y0,x1,y1)"""
         c = self._hunt_client()
         if not c or not img_exists(name):
             return None
         x0, y0, w, hh = c
-        k = w / float(self.HUNT_REF_W)
+        k = w / float(ref or self.HUNT_REF_W)
         t = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR, name), np.uint8), cv2.IMREAD_GRAYSCALE)
         if box:
             rect = (int(x0 + box[0] * k), int(y0 + box[1] * k), int(x0 + box[2] * k), int(y0 + box[3] * k))
         else:
             rect = (x0, y0, x0 + w, y0 + hh)
         best = None
-        for f in (1.0, 0.97, 1.03, 0.94, 1.06):
+        for f in facs:
             tt = cv2.resize(t, None, fx=k * f, fy=k * f, interpolation=cv2.INTER_AREA if k * f < 1 else cv2.INTER_LINEAR)
             x, y, v = find_best_for_window(tt, 0.3, rect, None, strict=True)
             if x is not None and (best is None or v > best[2]):
