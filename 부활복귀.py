@@ -34,7 +34,7 @@ class Eye:
             if f.startswith("부_") and f.endswith(".png"):
                 self.t[f[2:-4]] = cv2.imdecode(np.fromfile(os.path.join(img_dir, f), np.uint8), cv2.IMREAD_GRAYSCALE)
         need = ["사망제목", "재시작", "복구문구", "이동문구", "복구제목", "EXP", "NPC제목", "중앙텔", "안전지대", "중앙광장",
-                "NPC버튼", "AUTO", "지불다이아", "무료"] + [f"숫자{i}" for i in range(10)]
+                "NPC버튼", "AUTO", "지불다이아", "무료", "이름1", "이름2", "이름3", "얼굴", "핀"] + [f"숫자{i}" for i in range(10)]
         miss = [n for n in need if self.t.get(n) is None]
         if miss:
             raise RuntimeError("그림 없음: " + ", ".join(miss))
@@ -47,6 +47,41 @@ class Eye:
             return img
         return cv2.resize(img, (REF_W, int(round(h * REF_W / w))),
                           interpolation=cv2.INTER_AREA if w > REF_W else cv2.INTER_CUBIC)
+
+    def locate(self, img):
+        """창 그림에서 게임 화면만의 자리 (x, y, 가로, 세로). 위 제목줄·오른쪽 아이콘 줄이 같이 잡혀도 빼고 찾음"""
+        h, w = img.shape[:2]
+        if w < 300 or h < 170:
+            return None
+        best = (0, None)
+        for top in range(0, 71):                      # 대충 찾고
+            best = self._try(img, top, 0, best, 4)
+        if best[0] < 1.3:
+            return None
+        top0, best = best[1][1], (0, None)
+        for low in range(0, 11):                      # 아래 테두리까지 따져서 정확한 자리로
+            for top in range(max(0, top0 - 8), top0 + 6):
+                best = self._try(img, top, low, best, 1)
+        return best[1] if best[0] >= 1.4 else None
+
+    def _try(self, img, top, low, best, m):
+        """위로 top, 아래로 low 만큼 뺀 자리가 게임 화면이라고 보고 AUTO·지도핀이 제자리(±m)에 있는지"""
+        h, w = img.shape[:2]
+        gh = h - top - low
+        gw = int(round(gh * REF_W / REF_H))
+        if gw > w + 2 or w - gw > 130:
+            return best
+        g = cv2.cvtColor(self.norm(img[top:top + gh, :min(w, gw)]), cv2.COLOR_BGR2GRAY)
+        v = self.score(g, "AUTO", (826 - m, 433 - m, 855 + m, 455 + m))[0] + \
+            self.score(g, "핀", (981 - m, 186 - m, 998 + m, 209 + m))[0]
+        return (v, (0, top, min(w, gw), gh)) if v > best[0] + 0.002 else best
+
+    def who(self, f):
+        """이 화면이 Hcsnefs 캐릭터인지: (이름 점수, 얼굴 점수)"""
+        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+        name = max(self.score(g, "이름1", (440, 130, 600, 290))[0], self.score(g, "이름2", (440, 130, 640, 290))[0],
+                   self.score(g, "이름3", (440, 165, 580, 210))[0])
+        return name, self.score(g, "얼굴", (12, 0, 58, 45))[0]
 
     def score(self, g, name, box):
         x0, y0, x1, y1 = box
@@ -175,6 +210,7 @@ class Revive:
         self._reset_recover()
         self._reset_travel()
         self.heal_t = None
+        self.alien_t = None
 
     # ---- 도우미 ----
     def _reset_recover(self):
@@ -183,6 +219,17 @@ class Revive:
         self.r_sig = None
         self.r_wait = 0
         self.pending = None
+
+    def not_mine(self, f, s, t):
+        """창 안의 캐릭터가 Hcsnefs가 아닌 채로 30초 → True (다른 캐릭터로 바꿔 접속한 경우)"""
+        if s not in ("town", "field"):
+            return False
+        n, face = self.e.who(f)
+        if face >= 0.6 or n >= 0.8:
+            self.alien_t = None
+            return False
+        self.alien_t = self.alien_t or t
+        return t - self.alien_t >= 30
 
     def _reset_travel(self):
         self.t_try = self.t_scroll = 0
@@ -224,6 +271,11 @@ class Revive:
             self.dead = False
         if s != "field":
             self.auto_off_t = None
+        if self.not_mine(f, s, t):
+            self.alien_t = None
+            return "alien"
+        if self.alien_t is not None:          # 확인될 때까지 아무것도 안 누름
+            return s
         getattr(self, "_s_" + s)(f, t, t - self.since)
         return s
 

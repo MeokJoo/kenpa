@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "141"
+APP_VERSION = "142"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -6926,61 +6926,33 @@ class ImageMacroApp:
         return False
 
     # ===================== 부활 복귀: 죽음 → 재시작 → 경험치 복구 → 중앙 광장 → AUTO (판단은 부활복귀.py) =====================
+    REVIVE_NAME = "Hcsnefs"          # 이 캐릭터 창만 지킴 (창 제목이 다 '리니지M'이라 화면 속 얼굴·이름으로 찾음)
+
     def _revive_windows(self):
-        """화면에 떠 있는 리니지M 게임 창들 [(창, 제목)]"""
+        """화면에 떠 있는 리니지M 게임 창들 (본캐 '악몽' 창은 뺌)"""
         out = []
         for h in self._list_lineage_hwnds():
             try:
-                if ctypes.windll.user32.IsWindowVisible(h):
-                    out.append((h, self._win_title(h)))
+                if ctypes.windll.user32.IsWindowVisible(h) and "악몽" not in self._win_title(h):
+                    out.append(h)
             except Exception:
                 pass
-        return sorted(out, key=lambda x: x[1])
+        return sorted(out)
 
-    def _revive_pick(self, wins):
-        """게임 창이 여러 개면 어느 창을 지킬지 고름"""
-        res = []
-        d = tk.Toplevel(self.root)
-        d.title("부활 복귀")
-        d.attributes("-topmost", True)
-        ttk.Label(d, text="죽으면 되살려서 사냥터로 보낼 캐릭터의 창을 고르세요").pack(padx=16, pady=(14, 6))
-        for h, t in wins:
-            r = self._win_rect(h)
-            size = f"  ({r[2] - r[0]}x{r[3] - r[1]})" if r else ""
-            ttk.Button(d, text=t + size, command=lambda x=(h, t): (res.append(x), d.destroy())).pack(fill="x", padx=16, pady=3)
-        ttk.Button(d, text="취소", command=d.destroy).pack(pady=(6, 12))
-        d.lift()
-        self.root.wait_window(d)
-        return res[0] if res else None
-
-    def start_revive(self, auto=False):
+    def start_revive(self):
         if self.running:
             self.set_status("다른 작업이 돌고 있어요 → 정지(F8) 후 다시", "#ff7675")
             return
-        tf = os.path.join(BASE_DIR, "부활대상.txt")
-        pick = None
-        if auto:                                  # 업데이트로 다시 켜짐 → 아까 고른 창 그대로 (묻지 않음)
-            try:
-                pick = (None, open(tf, encoding="utf-8").read().strip())
-            except Exception:
-                pass
-        if not pick or not pick[1]:
-            wins = self._revive_windows()
-            if not wins:
-                messagebox.showinfo("부활 복귀", "켜져 있는 리니지M 게임 창이 없습니다.", parent=self.root)
-                return
-            pick = wins[0] if len(wins) == 1 else self._revive_pick(wins)
-            if not pick or self.running:
-                return
-            with open(tf, "w", encoding="utf-8") as f:
-                f.write(pick[1])
+        if getattr(self, "_pc_mode", "데스크탑용") == "노트북용":
+            messagebox.showinfo("부활 복귀", "부활 복귀는 PC에서만 돌립니다.", parent=self.root)
+            return
         self.stop_flag.clear()
         self.running = True
         self._hunting = self._reviving = True     # _hunting: 업데이트·서버 감시가 게임 창을 끄지 않게
-        self.set_status("💀 부활 복귀 시작 (F8 정지)", "#55efc4")
-        threading.Thread(target=self._revive_run, args=pick, daemon=True).start()
+        self.set_status(f"💀 부활 복귀: {self.REVIVE_NAME} 창 찾는 중 (F8 정지)", "#55efc4")
+        threading.Thread(target=self._revive_run, daemon=True).start()
 
-    def _revive_run(self, hwnd, title):
+    def _revive_run(self):
         log = self._srv_log
         try:
             from 부활복귀 import Eye, Revive
@@ -6991,7 +6963,10 @@ class ImageMacroApp:
                 stone = float(open(sf).read().strip())
             except Exception:
                 stone = 0.0
-            app._last_login_hwnd = hwnd
+            app._last_login_hwnd = None
+            eye = Eye(IMG_DIR)
+            area = {}                                 # 창 크기별 게임 화면 자리 (제목줄·옆 아이콘 줄 뺀 곳)
+            POINTS = ((510, 80), (510, 453), (945, 198), (840, 444), (95, 92), (30, 25))
             last = {"st": "", "front": 0, "key": 0}
 
             def raise_win():
@@ -7008,11 +6983,49 @@ class ImageMacroApp:
                 c = app._hunt_client()
                 if not c or c[2] < 300:
                     return None
-                k = c[2] / 1020.0
-                return int(c[0] + p[0] * k), int(c[1] + p[1] * k)
+                g = area.get(c[2:]) or (0, 0, c[2], c[3])
+                k = g[2] / 1020.0
+                return int(c[0] + g[0] + p[0] * k), int(c[1] + g[1] + p[1] * k)
+
+            def grab(sc):
+                """게임 화면만 찍기. 처음 보는 창 크기면 게임 화면 자리부터 찾음 (못 찾으면 None)"""
+                c = app._hunt_client()
+                if not c or c[2] < 300:
+                    return None
+                im = np.array(sc.grab({"left": c[0], "top": c[1], "width": c[2], "height": c[3]}))[..., :3].copy()
+                if c[2:] not in area:
+                    g = eye.locate(im)
+                    if not g:
+                        return None
+                    area[c[2:]] = g
+                x, y, w, h = area[c[2:]]
+                return im[y:y + h, x:x + w].copy()
+
+            def search(sc, pull):
+                """떠 있는 리니지M 창 중 Hcsnefs 창 찾기. pull: 가려진 창도 하나씩 앞으로 꺼내 봄"""
+                best = (0, None)
+                for h in app._revive_windows():
+                    if app.stop_flag.is_set():
+                        return None
+                    app._last_login_hwnd = h
+                    if u.IsIconic(h) or not all(mine(at(p)) for p in POINTS):
+                        if not pull:
+                            continue
+                        raise_win()
+                        time.sleep(0.4)
+                    im = grab(sc)
+                    if im is None:
+                        continue
+                    name, face = eye.who(Eye.norm(im))
+                    v = face + (1 if name >= 0.8 else 0)
+                    if (face >= 0.8 or name >= 0.85) and v > best[0]:
+                        best = (v, h)
+                app._last_login_hwnd = None
+                return best[1]
 
             def mine(q):
-                return bool(q) and app._root_at(*q) == app._last_login_hwnd
+                h, r = app._last_login_hwnd, app._root_at(*q) if q else None
+                return bool(r) and (r == h or u.GetAncestor(r, 3) == h)      # 3: 게임 창에 딸린 창이면 같은 창으로 봄
 
             class IO:
                 def click(self, p):
@@ -7069,44 +7082,56 @@ class ImageMacroApp:
                     f.write(str(t))
 
             io = IO()
-            rv = Revive(Eye(IMG_DIR), io, stone_last=stone, stone_save=save_stone)
-            log(f"💀 부활 복귀 시작: {title} (F8 누를 때까지)")
+            rv = Revive(eye, io, stone_last=stone, stone_save=save_stone)
+            log(f"💀 부활 복귀 시작: {self.REVIVE_NAME} 캐릭터만 (F8 누를 때까지)")
             gone = False
             covered = None
+            pull_t = time.time() + 5                   # 5초 안에 못 찾으면 가려진 창도 꺼내 봄 (그 뒤로는 2분마다)
             with mss.mss() as sc:
                 while not self.stop_flag.is_set():
                     if not self._hunt_alive():
-                        same = [h for h, t in self._revive_windows() if t == title]
-                        if same:
-                            self._last_login_hwnd = same[0]
-                            if gone:
-                                log("게임 창이 다시 켜짐 → 이어서 지켜봄")
+                        pull = time.time() >= pull_t
+                        if pull:
+                            pull_t = time.time() + 120
+                        h = search(sc, pull)
+                        if h:
+                            self._last_login_hwnd = h
                             gone = False
+                            log(f"🎯 {self.REVIVE_NAME} 창 찾음 → 이 창만 지켜봄")
                         else:
-                            if not gone:
+                            if pull and not gone:
                                 gone = True
-                                log(f"🔌 '{title}' 게임 창이 없음 → 다시 켜질 때까지 기다림 (로그인은 직접)")
-                            io.status("🔌 게임 창이 없음 → 다시 켜질 때까지 기다림")
-                            if not self._wait(5):
+                                log(f"🔌 {self.REVIVE_NAME} 창을 못 찾음 → 나타날 때까지 기다림 (로그인은 직접, 다른 캐릭터 창은 안 누름)")
+                            io.status(f"🔍 {self.REVIVE_NAME} 창 찾는 중 (F8 정지)")
+                            if not self._wait(3):
                                 break
                             continue
                     if u.IsIconic(self._last_login_hwnd):
                         raise_win()
-                    c = self._hunt_client()
                     # 봐야 할 자리(사망 창·지명·AUTO)가 다른 창에 가려져 있으면 20초 뒤 앞으로 꺼냄
-                    if not c or c[2] < 300 or not all(mine(at(p)) for p in ((510, 80), (510, 453), (945, 198), (840, 444), (95, 92))):
+                    if not all(mine(at(p)) for p in POINTS):
                         covered = covered or time.time()
                         io.status("게임 창이 가려짐 → 잠시 뒤 앞으로 꺼냄")
                         if time.time() - covered >= 20:
                             covered = time.time()
                             raise_win()
+                            bad = [app._root_at(*at(p)) for p in POINTS if not mine(at(p))]
+                            if bad and not last.get("cov"):
+                                last["cov"] = 1
+                                log(f"⚠ 게임 창이 계속 가려져 있음: '{app._win_title(bad[0]) or '제목 없는 창'}' (사냥 화면이 보여야 죽은 걸 알 수 있음)")
                         if not self._wait(1):
                             break
                         continue
                     covered = None
-                    img = np.array(sc.grab({"left": c[0], "top": c[1], "width": c[2], "height": c[3]}))[..., :3].copy()
-                    last["img"] = img
-                    rv.tick(img)
+                    img = grab(sc)
+                    if img is None:
+                        io.status("게임 화면 자리를 찾는 중")
+                    else:
+                        last["img"] = img
+                        if rv.tick(img) == "alien":
+                            log(f"⚠ 이 창의 캐릭터가 {self.REVIVE_NAME}가 아님 → 손 떼고 다시 찾음")
+                            self._last_login_hwnd = None
+                            pull_t = time.time() + 120
                     if not self._wait(0.8):
                         break
             log(f"■ 부활 복귀 멈춤 (죽음 {rv.death_total}번, 복구에 쓴 다이아 {rv.dia}개)")
@@ -8132,7 +8157,7 @@ def main():
     except Exception:
         _resume = False
     if "--revive" in sys.argv:
-        root.after(4000, lambda: app.start_revive(auto=True))      # 업데이트 후 다시 켬 → 부활 복귀 이어서
+        root.after(4000, app.start_revive)      # 업데이트 후 다시 켬 → 부활 복귀 이어서
     elif "--hunt" in sys.argv:
         root.after(4000, app.start_hunt)            # 업데이트 후 다시 켬 → 본케 사냥 이어서
     elif "--autostart" in sys.argv and _resume:
