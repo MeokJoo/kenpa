@@ -1,0 +1,430 @@
+# -*- coding: utf-8 -*-
+"""
+💀 부활 복귀: 죽음 → 재시작 → 경험치 복구 → HP 회복 → NPC → 중앙 광장 텔레포터 → AUTO (+ 30분마다 5번 키 = 시간 충전석)
+
+Eye    : 게임 화면 한 장을 보고 '지금 무슨 화면인지' 알아냄 (가로 1020 크기로 맞춰서 봄)
+Revive : 매번 지금 화면을 보고 할 일을 정함 → 중간에 또 죽거나 클릭이 씹혀도 그 화면에 맞는 단계로 돌아감
+창 잡기·클릭·키 입력은 image_macro.py 쪽(io)에서 함
+"""
+import os
+import time
+from collections import deque
+
+import cv2
+import numpy as np
+
+REF_W, REF_H = 1020, 574
+FIELD = "중앙 광장"
+
+MAX_DIA = 50              # 한 번 복구에 이보다 많이 들면 안 함
+HP_WAIT_MAX = 300         # HP 80% 기다리는 최대 시간(초)
+DEATH_N, DEATH_SPAN, REST = 3, 600, 1800     # 10분 안에 3번 죽으면 30분 쉼
+STONE_EVERY = 1800        # 시간 충전석(5번 키) 간격(초)
+
+# 누르는 자리 (가로 1020 기준)
+P_RESTART, P_CROSS, P_SLOT1, P_RECOVER = (510, 453), (750, 26), (200, 152), (95, 504)
+P_OK, P_CANCEL, P_CLOSE = (599, 472), (420, 472), (287, 91)
+P_NPC, P_AUTO, P_LIST = (859, 156), (840, 444), (162, 300)
+
+
+class Eye:
+    def __init__(self, img_dir):
+        self.t = {}
+        for f in os.listdir(img_dir):
+            if f.startswith("부_") and f.endswith(".png"):
+                self.t[f[2:-4]] = cv2.imdecode(np.fromfile(os.path.join(img_dir, f), np.uint8), cv2.IMREAD_GRAYSCALE)
+        need = ["사망제목", "재시작", "복구문구", "이동문구", "복구제목", "EXP", "NPC제목", "중앙텔", "안전지대", "중앙광장",
+                "NPC버튼", "AUTO", "지불다이아", "무료"] + [f"숫자{i}" for i in range(10)]
+        miss = [n for n in need if self.t.get(n) is None]
+        if miss:
+            raise RuntimeError("그림 없음: " + ", ".join(miss))
+
+    @staticmethod
+    def norm(img):
+        """게임 화면(BGR) → 가로 1020으로"""
+        h, w = img.shape[:2]
+        if w == REF_W:
+            return img
+        return cv2.resize(img, (REF_W, int(round(h * REF_W / w))),
+                          interpolation=cv2.INTER_AREA if w > REF_W else cv2.INTER_CUBIC)
+
+    def score(self, g, name, box):
+        x0, y0, x1, y1 = box
+        a = g[max(0, y0):y1, max(0, x0):x1]
+        best = (0.0, None)
+        for f in (1.0, 0.97, 1.03):
+            t = self.t[name]
+            if f != 1.0:
+                t = cv2.resize(t, None, fx=f, fy=f, interpolation=cv2.INTER_LINEAR)
+            if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+                continue
+            _, v, _, p = cv2.minMaxLoc(cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED))
+            if v > best[0]:
+                best = (float(v), (x0 + p[0] + t.shape[1] // 2, y0 + p[1] + t.shape[0] // 2))
+        return best
+
+    def screen(self, f):
+        """death / pay / move / recover / npc / town / field / other"""
+        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+        self.g = g
+        if self.score(g, "사망제목", (440, 55, 580, 105))[0] >= 0.75 and \
+                self.score(g, "재시작", (460, 425, 560, 480))[0] >= 0.75:
+            return "death"
+        if self.score(g, "복구문구", (370, 255, 650, 320))[0] >= 0.75:
+            return "pay"
+        if self.score(g, "이동문구", (420, 305, 600, 370))[0] >= 0.75:
+            return "move"
+        if self.score(g, "복구제목", (45, 65, 140, 115))[0] >= 0.75:
+            return "recover"
+        if self.score(g, "NPC제목", (28, 65, 155, 115))[0] >= 0.75:
+            return "npc"
+        return self.zone(g)
+
+    def zone(self, g):
+        if self.score(g, "안전지대", (900, 188, 992, 222))[0] >= 0.7:
+            return "town"
+        if self.score(g, "중앙광장", (912, 172, 992, 206))[0] >= 0.7:
+            return "field"
+        return "other"
+
+    def cross(self, f):
+        """우측 상단 초록 십자가(복구 알림)"""
+        a = f[14:46, 734:770].astype(int)
+        m = (a[..., 1] > 110) & (a[..., 1] - a[..., 2] > 45) & (a[..., 1] - a[..., 0] > 45)
+        return float(m.mean()) >= 0.03
+
+    def slot(self, f):
+        """경험치 복구 첫 칸: exp / empty / other"""
+        if self.score(self.g, "EXP", (28, 116, 102, 188))[0] >= 0.7:
+            return "exp"
+        a = f[130:176, 44:86]
+        return "empty" if float(a.max(2).mean()) < 25 else "other"
+
+    def recover_ready(self, f):
+        """'복구' 버튼이 파랗게 켜졌는지"""
+        b, _, r = f[492:516, 128:155].reshape(-1, 3).mean(0)
+        return b - r > 22
+
+    def slot_sig(self):
+        """첫 칸의 경험치 숫자 부분 (선택돼서 밝아져도 같은 숫자면 같은 걸로 봄)"""
+        return self.g[130:148, 105:250].copy()
+
+    def cost(self, f):
+        """복구 확인 창의 지불 다이아. 무료=0, 못 읽으면 None"""
+        if self.score(self.g, "지불다이아", (340, 372, 460, 415))[0] < 0.75:
+            return None
+        if self.score(self.g, "무료", (600, 375, 685, 412))[0] >= 0.75:
+            return 0
+        a = f[384:405, 556:677].max(2)
+        n, _, st, _ = cv2.connectedComponentsWithStats((a > 105).astype(np.uint8), connectivity=8)
+        gl = sorted(tuple(int(v) for v in st[i][:4]) for i in range(1, n) if 9 <= st[i][3] <= 17 and st[i][2] >= 3)
+        s = ""
+        for x, y, w, h in gl:
+            k = max(1, int(round(w / 7.7)))
+            for j in range(k):
+                x0, x1 = int(round(x + j * w / k)), int(round(x + (j + 1) * w / k))
+                c = a[y:y + h, x0:x1]
+                best = (-1.0, "")
+                for d in range(10):
+                    t = self.t[f"숫자{d}"]
+                    if (t.shape[1] <= 5) != (c.shape[1] <= 5):      # 1은 폭이 좁음
+                        continue
+                    v = float(cv2.matchTemplate(cv2.resize(c, (24, 42)), cv2.resize(t, (24, 42)),
+                                                cv2.TM_CCOEFF_NORMED)[0, 0])
+                    best = max(best, (v, str(d)))
+                if best[0] < 0.6:
+                    return None
+                s += best[1]
+        return int(s) if s else None
+
+    def hp_ok(self, f):
+        """HP 바가 80% 넘게 찼는지 (80~83% 자리가 진한 빨강인지)"""
+        b, g, r = f[39:45, 217:223].reshape(-1, 3).mean(0)
+        return r > 140 and g < 70 and b < 70
+
+    def field_npc(self):
+        """NPC 목록에서 '중앙 광장 텔레포터' 자리"""
+        v, p = self.score(self.g, "중앙텔", (55, 118, 200, 480))
+        return p if v >= 0.85 else None
+
+    def auto(self, f):
+        """on / off / None(버튼이 안 보임)"""
+        a = f[424:464, 820:860].astype(int)
+        b, g, r = a[..., 0], a[..., 1], a[..., 2]
+        if float(((r > 170) & (g > 60) & (g < 210) & (b < 120) & (r - b > 90)).mean()) >= 0.05:
+            return "on"
+        return "off" if self.score(self.g, "AUTO", (815, 420, 868, 468))[0] >= 0.6 else None
+
+
+class Revive:
+    """io: click((x,y)) → bool / scroll((x,y), n) / key5() → bool / log(글) / status(글) / shot(이름)"""
+
+    def __init__(self, eye, io, now=time.time, stone_last=0.0, stone_save=None):
+        self.e, self.io, self.now = eye, io, now
+        self.stage = "recover"            # recover → heal → travel → hunt
+        self.deaths = deque()
+        self.rest_until = 0
+        self.dia = 0
+        self.death_total = 0
+        self.stone_last, self.stone_save = stone_last, stone_save
+        self.prev, self.since = None, now()
+        self.t_click = {}
+        self.dead = False
+        self.other_said = False
+        self.auto_off_t, self.auto_n, self.auto_hold = None, 0, 0
+        self._reset_recover()
+        self._reset_travel()
+        self.heal_t = None
+
+    # ---- 도우미 ----
+    def _reset_recover(self):
+        self.r_open = self.r_btn = self.r_paid = self.r_same = self.r_bad = 0
+        self.r_end = False
+        self.r_sig = None
+        self.r_wait = 0
+        self.pending = None
+
+    def _reset_travel(self):
+        self.t_try = self.t_scroll = 0
+        self.t_wait = 0
+
+    def _click(self, key, p, gap):
+        """같은 버튼은 gap초에 한 번만. 눌렀으면 True"""
+        if self.now() - self.t_click.get(key, -1e9) < gap:
+            return False
+        if not self.io.click(p):
+            return False
+        self.t_click[key] = self.now()
+        return True
+
+    def _end_recover(self, why):
+        if not self.r_end:
+            self.r_end = True
+            self.io.log(why)
+
+    # ---- 한 번 보기 ----
+    def tick(self, img):
+        f = Eye.norm(img)
+        if f.shape[0] < 540:
+            self.io.status("게임 창 비율이 다름 → 기다림")
+            return "other"
+        s = self.e.screen(f)
+        t = self.now()
+        if s not in ("pay", "other") and self.pending is not None:
+            self.r_paid += 1
+            self.r_btn = 0
+            self.dia += self.pending
+            self.io.log(f"▶ 경험치 복구 확인 (다이아 {self.pending}개, 시작부터 합계 {self.dia}개)")
+            self.pending = None
+        if s != self.prev:
+            self.prev, self.since = s, t
+        if s != "other":
+            self.other_said = False
+        if s not in ("death", "other"):
+            self.dead = False
+        if s != "field":
+            self.auto_off_t = None
+        getattr(self, "_s_" + s)(f, t, t - self.since)
+        return s
+
+    def _s_death(self, f, t, stay):
+        if not self.dead:
+            self.dead = True
+            self.death_total += 1
+            self.deaths.append(t)
+            while self.deaths and t - self.deaths[0] > DEATH_SPAN:
+                self.deaths.popleft()
+            self.io.log(f"💀 죽음 {self.death_total}번째 (최근 10분 {len(self.deaths)}번) → 재시작")
+            if len(self.deaths) >= DEATH_N:
+                self.rest_until = t + REST
+                self.deaths.clear()
+                self.io.log(f"😴 10분 안에 {DEATH_N}번 죽음 → 마을에서 {REST // 60}분 쉬었다가 복귀")
+            self.stage = "recover"
+            self._reset_recover()
+            self._reset_travel()
+            self.heal_t = None
+            self.io.shot("사망")
+        self.io.status("💀 죽음 → 재시작 누르는 중")
+        if stay >= 1:
+            self._click("restart", P_RESTART, 3)
+
+    def _s_pay(self, f, t, stay):
+        if stay < 0.6 or t < self.r_wait:
+            return
+        if self.stage != "recover" or self.r_end:
+            self._click("cancel", P_CANCEL, 2)
+            return
+        c = self.e.cost(f)
+        if c is None:
+            self.r_bad += 1
+            if self.r_bad >= 4 and self._click("cancel", P_CANCEL, 2):
+                self.io.shot("복구비용못읽음")
+                self._end_recover("⚠ 복구 비용을 못 읽음 → 취소하고 사냥터로 (복구는 72시간 안에 직접)")
+            return
+        if c > MAX_DIA:
+            if self._click("cancel", P_CANCEL, 2):
+                self._end_recover(f"⚠ 복구 비용 다이아 {c}개 (한도 {MAX_DIA}개 넘음) → 취소하고 사냥터로")
+            return
+        if self._click("ok", P_OK, 4):
+            self.pending = c              # 창이 닫힌 걸 보고 나서 복구한 것으로 셈
+            self.r_wait = t + 4
+
+    def _s_recover(self, f, t, stay):
+        if self.stage != "recover" or self.r_end:
+            self._click("close", P_CLOSE, 2)
+            return
+        self.io.status("✚ 경험치 복구 중")
+        if stay < 1 or t < self.r_wait:
+            return
+        k = self.e.slot(f)
+        if k == "empty":
+            self._end_recover("✅ 경험치 복구 완료 (목록 비었음)" if self.r_paid else "복구할 경험치 없음 (목록 비었음)")
+        elif k == "other":
+            if stay >= 8:
+                self._end_recover("⚠ 복구 목록 첫 칸이 경험치가 아님 → 건드리지 않고 넘어감")
+        else:
+            if self.r_paid:                     # 확인을 누른 뒤에도 남아 있음: 다음 건인지, 안 줄어든 건지
+                sig = self.e.slot_sig()
+                if self.r_sig is not None and self.r_sig[0] != self.r_paid:
+                    same = float(cv2.matchTemplate(sig, self.r_sig[1], cv2.TM_CCOEFF_NORMED)[0, 0]) >= 0.93
+                    self.r_same = self.r_same + 1 if same else 0
+                    self.r_sig = None
+                if self.r_same >= 3 or self.r_paid >= 16:
+                    self.io.shot("복구안줄어듦")
+                    self._end_recover("⚠ 복구를 눌러도 목록이 안 줄어듦 → 그만하고 사냥터로")
+                    return
+            if self.r_btn >= 6:
+                self.io.shot("복구창안뜸")
+                self._end_recover("⚠ 복구를 눌러도 확인 창이 안 뜸 → 넘어감")
+            elif self.e.recover_ready(f):
+                self.r_sig = (self.r_paid, self.e.slot_sig())
+                if self._click("recover", P_RECOVER, 2.5):
+                    self.r_btn += 1
+            elif stay >= 40:
+                self._end_recover("⚠ 경험치 항목이 선택되지 않음 → 넘어감")
+            else:
+                self._click("slot", P_SLOT1, 2.5)
+
+    def _s_npc(self, f, t, stay):
+        if self.stage != "travel":
+            self._click("close", P_CLOSE, 2)
+            return
+        if stay < 0.8 or t < self.t_wait:
+            return
+        p = self.e.field_npc()
+        if p:
+            if self._click("tele", p, 6):
+                self.io.log(f"▶ {FIELD} 텔레포터")
+                self.t_try += 1
+                self.t_wait = t + 6
+        elif self.t_scroll < 8:
+            self.t_scroll += 1
+            self.io.scroll(P_LIST, -3)
+            self.t_wait = t + 1.2
+        elif self._click("close", P_CLOSE, 2):
+            self.io.shot("텔레포터없음")
+            self.io.log(f"⚠ NPC 목록에 '{FIELD} 텔레포터'가 없음 → 1분 뒤 다시")
+            self.t_scroll = 0
+            self.t_wait = t + 60
+
+    def _s_move(self, f, t, stay):
+        if stay < 0.6:
+            return
+        if self.stage != "travel":
+            self._click("cancel", P_CANCEL, 2)
+        elif self._click("ok", P_OK, 4):
+            self.io.log("▶ 이동 확인")
+            self.t_wait = t + 15
+
+    def _s_town(self, f, t, stay):
+        if self.stage == "hunt":
+            if stay < 10:
+                return
+            self.io.log("마을로 돌아와 있음 → 다시 사냥터로")
+            self.stage = "recover"
+            self._reset_recover()
+            self._reset_travel()
+            self.heal_t = None
+        if self.stage == "recover":
+            if stay < 3 or t < self.r_wait:
+                return
+            if self.r_end:
+                if self.e.cross(f):
+                    self.io.log("ℹ 복구 알림이 아직 떠 있음 (못 한 경험치나 아이템 복구가 남음 — 72시간 안에 직접 확인)")
+                self.stage = "heal"
+            elif self.e.cross(f):
+                if self.r_open >= 4:
+                    self.io.shot("복구창안열림")
+                    self._end_recover("⚠ 복구 알림을 눌러도 창이 안 열림 → 넘어감")
+                elif self._click("cross", P_CROSS, 4):
+                    self.r_open += 1
+                    self.io.log("▶ 복구 알림(초록 십자가)")
+            elif stay >= 5:
+                self._end_recover("복구 알림 없음 → 복구할 것 없음")
+            return
+        if self.stage == "heal":
+            self.heal_t = self.heal_t or t
+            if t < self.rest_until:
+                m = int(self.rest_until - t)
+                self.io.status(f"😴 마을에서 쉬는 중 (남은 시간 {m // 60}분 {m % 60}초)")
+                return
+            ok = self.e.hp_ok(f)
+            if not ok and t - self.heal_t < HP_WAIT_MAX:
+                self.io.status("❤ HP 80% 찰 때까지 마을에서 기다리는 중")
+                return
+            self.io.log("❤ HP 80% 이상 → 출발" if ok else f"⚠ HP가 {HP_WAIT_MAX // 60}분 동안 80%가 안 됨 → 그냥 출발")
+            self.stage = "travel"
+            self._reset_travel()
+        self.io.status(f"🚶 {FIELD}(으)로 이동 중")
+        if t < self.t_wait:
+            return
+        if self.t_try >= 5:
+            self.io.shot("이동실패")
+            self.io.log("⚠ 이동을 5번 못 함 → 1분 뒤 다시")
+            self._reset_travel()
+            self.t_wait = t + 60
+            return
+        if self._click("npc", P_NPC, 5):
+            self.t_scroll = 0
+            self.io.log("▶ NPC 버튼")
+
+    def _s_field(self, f, t, stay):
+        if self.stage != "hunt":
+            if stay < 1.5:
+                return
+            self.io.log(f"✅ {FIELD} 도착")
+            self.stage = "hunt"
+            self.auto_n = self.auto_hold = 0
+        a = self.e.auto(f)
+        if a == "on":
+            if self.auto_n:
+                self.io.log("✅ AUTO 켜짐 → 사냥 중")
+            self.auto_off_t, self.auto_n = None, 0
+            left = STONE_EVERY - (t - self.stone_last)
+            if left <= 0 and self.io.key5():
+                self.stone_last, left = t, STONE_EVERY
+                if self.stone_save:
+                    self.stone_save(t)
+                self.io.log("💎 시간 충전석 (5번 키) → 30분 뒤 다시")
+            self.io.status(f"⚔ {FIELD} 사냥 중 · 죽음 {self.death_total}번 · 다이아 {self.dia}개 · 충전석 {max(0, int(left)) // 60}분 뒤 (F8 정지)")
+        elif a == "off":
+            self.auto_off_t = self.auto_off_t or t
+            if t < self.auto_hold or t - self.auto_off_t < 2.5:      # 깜빡임 때문에 잠깐 꺼져 보인 건 무시
+                return
+            if self.auto_n >= 5:
+                self.io.log("⚠ AUTO를 5번 눌러도 안 켜짐 → 1분 뒤 다시")
+                self.io.shot("AUTO안켜짐")
+                self.auto_n, self.auto_hold = 0, t + 60
+            elif self._click("auto", P_AUTO, 4):
+                self.auto_n += 1
+                self.auto_off_t = None
+                self.io.log("▶ AUTO 꺼져 있음 → 누름")
+
+    def _s_other(self, f, t, stay):
+        """로딩 중이거나 모르는 화면: 아무것도 안 누름"""
+        if stay >= 180 and not self.other_said:
+            self.other_said = True
+            self.io.shot("모르는화면")
+            self.io.log("⚠ 3분째 모르는 화면 (다른 지역·점검·다른 창) → 누르지 않고 기다림 (화면은 막힘기록에 저장)")
+        if stay >= 5:
+            self.io.status("모르는 화면 → 기다리는 중")

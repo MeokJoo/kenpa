@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "140"
+APP_VERSION = "141"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -1381,6 +1381,7 @@ class ImageMacroApp:
         ttk.Button(sf3, text="🏦 통장 계정", command=self._ask_recv_account).pack(side="left", padx=2)
         ttk.Button(sf3, text="🗡 본케 계정", command=self._ask_hunt_account).pack(side="left", padx=2)
         ttk.Button(sf3, text="🗡 본케 사냥", command=self.start_hunt).pack(side="left", padx=2)
+        ttk.Button(sf3, text="💀 부활 복귀", command=self.start_revive).pack(side="left", padx=2)
         ttk.Button(sf3, text="🧪 복구 시험", command=self._recover_test).pack(side="left", padx=2)
         try:
             self._chain_on = open(os.path.join(BASE_DIR, "자동연결.txt"), encoding="utf-8").read().strip() != "꺼짐"
@@ -3867,6 +3868,7 @@ class ImageMacroApp:
             return
 
         hunting = bool(getattr(self, "_hunting", False))
+        reviving = bool(getattr(self, "_reviving", False))
 
         def work():
             try:
@@ -3902,7 +3904,7 @@ class ImageMacroApp:
                 if getattr(self, "cur_path", None):
                     args.append(self.cur_path)
                 if hunting:
-                    args.append("--hunt")             # 본케 사냥 중이었음 → 다시 켜면 본케 사냥 이어서 (시나리오2 X)
+                    args.append("--revive" if reviving else "--hunt")             # 본케 사냥 중이었음 → 다시 켜면 본케 사냥 이어서 (시나리오2 X)
                 elif was:
                     args.append("--autostart")
                 self.ui(lambda: self._restart(args))
@@ -6923,6 +6925,201 @@ class ImageMacroApp:
         log("⚠ AUTO를 5번 눌렀는데 주황색이 안 됨")
         return False
 
+    # ===================== 부활 복귀: 죽음 → 재시작 → 경험치 복구 → 중앙 광장 → AUTO (판단은 부활복귀.py) =====================
+    def _revive_windows(self):
+        """화면에 떠 있는 리니지M 게임 창들 [(창, 제목)]"""
+        out = []
+        for h in self._list_lineage_hwnds():
+            try:
+                if ctypes.windll.user32.IsWindowVisible(h):
+                    out.append((h, self._win_title(h)))
+            except Exception:
+                pass
+        return sorted(out, key=lambda x: x[1])
+
+    def _revive_pick(self, wins):
+        """게임 창이 여러 개면 어느 창을 지킬지 고름"""
+        res = []
+        d = tk.Toplevel(self.root)
+        d.title("부활 복귀")
+        d.attributes("-topmost", True)
+        ttk.Label(d, text="죽으면 되살려서 사냥터로 보낼 캐릭터의 창을 고르세요").pack(padx=16, pady=(14, 6))
+        for h, t in wins:
+            r = self._win_rect(h)
+            size = f"  ({r[2] - r[0]}x{r[3] - r[1]})" if r else ""
+            ttk.Button(d, text=t + size, command=lambda x=(h, t): (res.append(x), d.destroy())).pack(fill="x", padx=16, pady=3)
+        ttk.Button(d, text="취소", command=d.destroy).pack(pady=(6, 12))
+        d.lift()
+        self.root.wait_window(d)
+        return res[0] if res else None
+
+    def start_revive(self, auto=False):
+        if self.running:
+            self.set_status("다른 작업이 돌고 있어요 → 정지(F8) 후 다시", "#ff7675")
+            return
+        tf = os.path.join(BASE_DIR, "부활대상.txt")
+        pick = None
+        if auto:                                  # 업데이트로 다시 켜짐 → 아까 고른 창 그대로 (묻지 않음)
+            try:
+                pick = (None, open(tf, encoding="utf-8").read().strip())
+            except Exception:
+                pass
+        if not pick or not pick[1]:
+            wins = self._revive_windows()
+            if not wins:
+                messagebox.showinfo("부활 복귀", "켜져 있는 리니지M 게임 창이 없습니다.", parent=self.root)
+                return
+            pick = wins[0] if len(wins) == 1 else self._revive_pick(wins)
+            if not pick or self.running:
+                return
+            with open(tf, "w", encoding="utf-8") as f:
+                f.write(pick[1])
+        self.stop_flag.clear()
+        self.running = True
+        self._hunting = self._reviving = True     # _hunting: 업데이트·서버 감시가 게임 창을 끄지 않게
+        self.set_status("💀 부활 복귀 시작 (F8 정지)", "#55efc4")
+        threading.Thread(target=self._revive_run, args=pick, daemon=True).start()
+
+    def _revive_run(self, hwnd, title):
+        log = self._srv_log
+        try:
+            from 부활복귀 import Eye, Revive
+            u = ctypes.windll.user32
+            app = self
+            sf = os.path.join(BASE_DIR, "충전석시각.txt")
+            try:
+                stone = float(open(sf).read().strip())
+            except Exception:
+                stone = 0.0
+            app._last_login_hwnd = hwnd
+            last = {"st": "", "front": 0, "key": 0}
+
+            def raise_win():
+                """창을 맨 위로 (항상 위로 고정하지는 않음)"""
+                h = app._last_login_hwnd
+                if u.IsIconic(h):
+                    u.ShowWindow(h, 9)
+                for z in (-1, -2):
+                    u.SetWindowPos(ctypes.c_void_p(h), ctypes.c_void_p(z), 0, 0, 0, 0, 0x0013)
+                u.SetForegroundWindow(h)
+                time.sleep(0.25)
+
+            def at(p):
+                c = app._hunt_client()
+                if not c or c[2] < 300:
+                    return None
+                k = c[2] / 1020.0
+                return int(c[0] + p[0] * k), int(c[1] + p[1] * k)
+
+            def mine(q):
+                return bool(q) and app._root_at(*q) == app._last_login_hwnd
+
+            class IO:
+                def click(self, p):
+                    if app.stop_flag.is_set():
+                        return False
+                    q = at(p)
+                    if not mine(q):
+                        raise_win()
+                        q = at(p)
+                        if not mine(q):              # 다른 창에 가려짐 → 엉뚱한 창을 누르지 않음
+                            return False
+                    app._click(q[0], q[1], 1)
+                    return True
+
+                def scroll(self, p, n):
+                    q = at(p)
+                    if mine(q):
+                        app.ms.position = q
+                        time.sleep(0.1)
+                        app.ms.scroll(0, n)
+
+                def key5(self):
+                    if time.time() - last["key"] < 20:
+                        return False
+                    last["key"] = time.time()
+                    if u.GetForegroundWindow() != app._last_login_hwnd:
+                        raise_win()
+                        if u.GetForegroundWindow() != app._last_login_hwnd:
+                            return False             # 게임 창이 앞이 아님 → 다른 곳에 5가 찍히지 않게 20초 뒤 다시
+                    app._tap(keyboard.KeyCode.from_vk(0x35))
+                    return True
+
+                def log(self, m):
+                    log(m)
+
+                def status(self, m):
+                    if m != last["st"]:
+                        last["st"] = m
+                        app.ui(lambda: app.set_status(m, "#55efc4"))
+
+                def shot(self, name):
+                    try:
+                        d = os.path.join(BASE_DIR, "막힘기록")
+                        os.makedirs(d, exist_ok=True)
+                        old = sorted(f for f in os.listdir(d) if f.startswith("부활_"))
+                        for f in old[:-49]:
+                            os.remove(os.path.join(d, f))
+                        imwrite(os.path.join(d, time.strftime("부활_%m%d_%H%M%S_") + name + ".png"), last["img"])
+                    except Exception:
+                        pass
+
+            def save_stone(t):
+                with open(sf, "w") as f:
+                    f.write(str(t))
+
+            io = IO()
+            rv = Revive(Eye(IMG_DIR), io, stone_last=stone, stone_save=save_stone)
+            log(f"💀 부활 복귀 시작: {title} (F8 누를 때까지)")
+            gone = False
+            covered = None
+            with mss.mss() as sc:
+                while not self.stop_flag.is_set():
+                    if not self._hunt_alive():
+                        same = [h for h, t in self._revive_windows() if t == title]
+                        if same:
+                            self._last_login_hwnd = same[0]
+                            if gone:
+                                log("게임 창이 다시 켜짐 → 이어서 지켜봄")
+                            gone = False
+                        else:
+                            if not gone:
+                                gone = True
+                                log(f"🔌 '{title}' 게임 창이 없음 → 다시 켜질 때까지 기다림 (로그인은 직접)")
+                            io.status("🔌 게임 창이 없음 → 다시 켜질 때까지 기다림")
+                            if not self._wait(5):
+                                break
+                            continue
+                    if u.IsIconic(self._last_login_hwnd):
+                        raise_win()
+                    c = self._hunt_client()
+                    # 봐야 할 자리(사망 창·지명·AUTO)가 다른 창에 가려져 있으면 20초 뒤 앞으로 꺼냄
+                    if not c or c[2] < 300 or not all(mine(at(p)) for p in ((510, 80), (510, 453), (945, 198), (840, 444), (95, 92))):
+                        covered = covered or time.time()
+                        io.status("게임 창이 가려짐 → 잠시 뒤 앞으로 꺼냄")
+                        if time.time() - covered >= 20:
+                            covered = time.time()
+                            raise_win()
+                        if not self._wait(1):
+                            break
+                        continue
+                    covered = None
+                    img = np.array(sc.grab({"left": c[0], "top": c[1], "width": c[2], "height": c[3]}))[..., :3].copy()
+                    last["img"] = img
+                    rv.tick(img)
+                    if not self._wait(0.8):
+                        break
+            log(f"■ 부활 복귀 멈춤 (죽음 {rv.death_total}번, 복구에 쓴 다이아 {rv.dia}개)")
+        except Exception as e:
+            log(f"⚠ 부활 복귀 오류: {e}"[:300])
+            msg = f"부활 복귀 오류: {e}"[:300]
+            self.ui(lambda: messagebox.showerror("부활 복귀", msg, parent=self.root))
+        finally:
+            self._last_login_hwnd = None
+            self.running = False
+            self._hunting = self._reviving = False
+            self.ui(lambda: self.set_status("정지됨", "#dfe6e9"))
+
     def _ask_recv_account(self):
         """받는계정.txt 적기 (통장 계정 아이디·비번)"""
         from tkinter import simpledialog
@@ -7920,7 +8117,7 @@ def main():
     app = ImageMacroApp(root)
     _trace("③ 화면 구성 완료")
     default = os.path.join(BASE_DIR, "시나리오2.json")
-    _args = [a for a in sys.argv[1:] if a not in ("--setup", "--autostart")]
+    _args = [a for a in sys.argv[1:] if a not in ("--setup", "--autostart", "--revive")]
     path = _args[0] if _args else (default if os.path.exists(default) else None)
     if path:
         root.after(200, lambda: app.load(path))
@@ -7934,7 +8131,9 @@ def main():
         _resume = os.path.exists(_rec) and time.time() - int(open(_rec).read().strip() or 0) < 3 * 3600
     except Exception:
         _resume = False
-    if "--hunt" in sys.argv:
+    if "--revive" in sys.argv:
+        root.after(4000, lambda: app.start_revive(auto=True))      # 업데이트 후 다시 켬 → 부활 복귀 이어서
+    elif "--hunt" in sys.argv:
         root.after(4000, app.start_hunt)            # 업데이트 후 다시 켬 → 본케 사냥 이어서
     elif "--autostart" in sys.argv and _resume:
         # 서버 복구 중에 업데이트로 다시 켬 → 복구 이어서 (창은 다시 안 끔)
