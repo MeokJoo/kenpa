@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "143.1"
+APP_VERSION = "143.2"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7305,10 +7305,17 @@ class ImageMacroApp:
             log("⚠ 화룡의 수정을 꾹 눌렀는데 강화 버튼이 안 보여요")
             return None
         self._enh_click(e, 1, 1.2)
-        m = self._enh_wait("강_다중탭.png", 5, 0.75)
-        if m:
-            self._enh_click(m, 1, 1.0)
-        s = self._enh_wait("강_단계선택.png", 5, 0.8)
+        s = None
+        for i in range(5):      # 다중 강화 탭: 눌렀는데 안 바뀌면(창 뜨는 중에 눌러서 씹힘) 다시 누름
+            m = self._enh_wait("강_다중탭.png", 5, 0.75)
+            if not m:
+                break
+            self._wait(0.5)
+            self._enh_click(m, 1, 0.3)
+            s = self._enh_wait("강_단계선택.png", 2.5, 0.8)
+            if s:
+                break
+            log(f"↺ 다중 강화 탭이 안 눌림 → 다시 ({i + 1})")
         if not s:
             log("⚠ 다중 강화 화면(강화 단계 선택)이 안 보여요")
         return s
