@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "144.1"
+APP_VERSION = "145"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7310,6 +7310,77 @@ class ImageMacroApp:
             self._enh_click(self._enh_at(m2, ref, (1340, 47)), 1, 1.0)        # 제작 창 X
         return True
 
+    def _enh_merge(self, log):
+        """+5 합치기: ≡ → 제작 → 장비 → 4번째(악세서리) → 아래로 끌어서 '수정' → +5 축복받은 화룡의 수정 → ▼(최대) → 제작 → Skip → 확인 → X
+        (+5 화룡의 수정 2개 → +5 축복받은 1개. +5가 2개 안 되면 목록에 없거나 제작이 안 됨 → 그냥 닫음)"""
+        self._enh_escape()
+        c = self._hunt_client()
+        if not c:
+            return False
+        k = self._enh_k or c[3] / float(ENH_REF_H)
+        mb = self._enh_find("강_메뉴.png", 0.85) or (int(c[0] + 1343 * k), int(c[1] + 39 * k))
+        self._enh_click(mb, 1, 1.2)
+        mm = self._enh_wait("강_메뉴제작.png", 3, 0.85)
+        if not mm:
+            log("⚠ 합치기: 메뉴에서 '제작'이 안 보여요")
+            self._enh_click(mb, 1, 0.8)
+            return False
+        self._enh_click(mm, 1, 2.0)
+        t = self._enh_wait("강_제작제목.png", 6, 0.8)
+        if not t:
+            log("⚠ 합치기: 제작 창이 안 떠요")
+            return False
+        ref = (1148, 46)
+        self._enh_click(self._enh_find("강_제작장비탭.png", 0.85) or self._enh_at(t, ref, (282, 113)), 1, 1.3)
+        if not self._enh_find("강_화룡헤더.png", 0.85):
+            self._enh_click(self._enh_at(t, ref, (150, 423)), 1, 1.2)      # 왼쪽 4번째(악세서리) → 오른쪽에 하위 목록
+            a, b = self._enh_at(t, ref, (397, 640)), self._enh_at(t, ref, (397, 250))
+            self._hunt_front()
+            self.ms.position = a                                            # 하위 목록은 휠이 안 먹음 → 눌러서 위로 끌기
+            time.sleep(0.15)
+            self.ms.press(mouse.Button.left)
+            for i in range(1, 9):
+                self.ms.position = (a[0], int(a[1] + (b[1] - a[1]) * i / 8))
+                time.sleep(0.05)
+            time.sleep(0.25)
+            self.ms.release(mouse.Button.left)
+            time.sleep(0.8)
+            q = self._enh_find("강_하위수정.png", 0.85, (-870, 100, -620, 640), t)
+            if not q:
+                log("⚠ 합치기: 하위 목록에서 '수정'을 못 찾음")
+                self._enh_click(self._enh_at(t, ref, (1340, 47)), 1, 1.0)
+                return False
+            self._enh_click(q, 1, 1.3)
+        p5 = self._enh_find("강_플5축복.png", 0.95, (-778, 140, -460, 630), t)
+        if not p5:
+            log("ℹ 합치기: '+5 축복받은 화룡의 수정'이 목록에 없음 (+5가 모자람) → 건너뜀")
+            self._enh_click(self._enh_at(t, ref, (1340, 47)), 1, 1.0)
+            return False
+        self._enh_click((p5[0] + int(80 * k), p5[1]), 1, 1.2)
+        self._enh_click(self._enh_find("강_최대화살표.png", 0.8) or self._enh_at(t, ref, (1208, 279)), 1, 0.8)
+        log("▶ 합치기: +5 화룡의 수정 2개 → +5 축복받은 (▼ 최대 수량) 제작")
+        self._enh_click(self._enh_at(t, ref, (1240, 736)), 1, 1.5)             # 제작
+        end = time.perf_counter() + 120
+        skipped = False
+        while not self.stop_flag.is_set() and time.perf_counter() < end:
+            ok = self._enh_find("강_결과확인.png", 0.85)
+            if ok:
+                self._enh_click(ok, 1, 1.2)
+                break
+            if not skipped:
+                sk = self._enh_find("강_Skip.png", 0.85)
+                if sk:
+                    self._enh_click(sk, 1, 1.0)
+                    skipped = True
+                    continue
+            if not skipped and time.perf_counter() > end - 112:
+                break        # 8초 지나도 결과 창이 없으면 (+5가 모자라 제작 안 됨) 그냥 닫음
+            time.sleep(0.4)
+        t2 = self._enh_wait("강_제작제목.png", 5, 0.8)
+        if t2:
+            self._enh_click(self._enh_at(t2, ref, (1340, 47)), 1, 1.0)
+        return True
+
     def _enh_go_multi(self, log):
         """화룡의 수정 꾹 → 강화 → 다중 강화 탭 → 강화 단계 선택 자리"""
         x = self._enh_inv_open(log)
@@ -7449,6 +7520,8 @@ class ImageMacroApp:
                             if empty_after_craft >= 2:
                                 log("⛔ 강화할 +3이 없고 더 만들지도 못함 (주문서·상자·소지품 칸 확인) → 멈춤")
                                 return
+                        if did:
+                            self._enh_merge(log)      # 이번 바퀴 강화가 끝남 → 5강 합치기 한 번
                         log("↺ +3 없음 → 창 닫고 다시 제작")
                         break
                     did = True
