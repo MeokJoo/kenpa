@@ -501,67 +501,53 @@ class TowerEye(Eye):
         self.map_ref = rd("탑_지도.png", cv2.IMREAD_GRAYSCALE)        # 사람이 그려 준 길이 있는 지도 (원래 크기 1388 기준)
         self.map_arrow = rd("탑_화살표.png", cv2.IMREAD_GRAYSCALE)
         self.map_title = rd("탑_지도제목.png", cv2.IMREAD_GRAYSCALE)
+        big = rd("탑_화살표큰.png", cv2.IMREAD_GRAYSCALE)        # 내 화살표는 보는 방향대로 돌아감 → 20도씩 돌린 그림 18개
+        h, w = big.shape
+        self.map_arrows = []
+        for a in range(0, 360, 20):
+            m = cv2.getRotationMatrix2D((w / 2, h / 2), a, 1.0)
+            self.map_arrows.append(cv2.warpAffine(big, m, (w, h), borderValue=0)[8:-8, 8:-8])
+
+    def _map_gray(self, f):
+        n = cv2.cvtColor(cv2.resize(f, (1388, 781), interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2GRAY)
+        ok = float(cv2.minMaxLoc(cv2.matchTemplate(n[10:90, 1050:1300], self.map_title, cv2.TM_CCOEFF_NORMED))[1]) >= 0.75
+        return n, ok
+
+    def _wp_patch(self, k):
+        if not hasattr(self, "_wpp"):
+            self._wpp = {}
+        if k not in self._wpp:
+            x, y = TOWER_WP[k]
+            h, w = self.map_ref.shape
+            self._wpp[k] = self.map_ref[max(0, y - 55):min(h, y + 55), max(0, x - 70):min(w, x + 70)], \
+                (x - max(0, x - 70), y - max(0, y - 55))
+        return self._wpp[k]
+
+    def map_view(self, f):
+        """지도 화면 → (내 화살표 자리, {경유점 번호: (화면 자리, 점수)}) · 지도가 아니면 None
+        지도는 늘 내 위치를 가운데로 보여 줌 → 경유점 주변 그림을 지금 지도에서 찾아 '내 위치 → 경유점' 방향을 냄"""
+        n, ok = self._map_gray(f)
+        if not ok:
+            return None
+        area = n[140:680, 0:1280]
+        best = (0.0, (694, 405))
+        for r in self.map_arrows:
+            _, va, _, pa = cv2.minMaxLoc(cv2.matchTemplate(area, r, cv2.TM_CCOEFF_NORMED))
+            if va > best[0]:
+                best = (va, (pa[0] + r.shape[1] // 2, 140 + pa[1] + r.shape[0] // 2))
+        me = best[1] if best[0] >= 0.6 else (694, 405)        # 못 찾으면 지도 가운데(지도는 보통 나를 가운데로)
+        found = {}
+        for k in range(len(TOWER_WP)):
+            pt, (ox, oy) = self._wp_patch(k)
+            if pt.shape[0] > area.shape[0] or pt.shape[1] > area.shape[1]:
+                continue
+            _, v, _, p = cv2.minMaxLoc(cv2.matchTemplate(area, pt, cv2.TM_CCOEFF_NORMED))
+            found[k] = ((p[0] + ox, 140 + p[1] + oy), float(v))
+        return me, found
 
     def map_dbg(self, f):
-        """map_pos 가 못 찾을 때 이유 (지도제목 · 지도 맞춤 · 화살표 점수)"""
-        n = cv2.cvtColor(cv2.resize(f, (1388, 781), interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2GRAY)
-        a = float(cv2.minMaxLoc(cv2.matchTemplate(n[10:90, 1050:1300], self.map_title, cv2.TM_CCOEFF_NORMED))[1])
-        b = float(cv2.minMaxLoc(cv2.matchTemplate(self.map_ref, n[250:650, 200:1100], cv2.TM_CCOEFF_NORMED))[1])
-        c = float(cv2.minMaxLoc(cv2.matchTemplate(n[150:700, :], self.map_arrow, cv2.TM_CCOEFF_NORMED))[1])
-        return f"지도제목 {a:.2f} · 지도맞춤 {b:.2f} · 화살표 {c:.2f}"
-
-    def map_pos(self, f):
-        """지도 화면(f) → 기준 지도에서 내 위치 (x, y) · 지도 화면이 아니거나 못 찾으면 None
-        지도는 내 위치에 따라 움직이므로: 지도 가운데 부분을 기준 지도에서 찾아 어긋난 만큼 더함"""
-        n = cv2.cvtColor(cv2.resize(f, (1388, 781), interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2GRAY)
-        if float(cv2.minMaxLoc(cv2.matchTemplate(n[10:90, 1050:1300], self.map_title, cv2.TM_CCOEFF_NORMED))[1]) < 0.75:
-            return None
-        _, v, _, p = cv2.minMaxLoc(cv2.matchTemplate(self.map_ref, n[250:650, 200:1100], cv2.TM_CCOEFF_NORMED))
-        if v < 0.55:
-            return None
-        _, va, _, pa = cv2.minMaxLoc(cv2.matchTemplate(n[150:700, :], self.map_arrow, cv2.TM_CCOEFF_NORMED))
-        if va < 0.6:
-            return None
-        ax = pa[0] + self.map_arrow.shape[1] // 2
-        ay = 150 + pa[1] + self.map_arrow.shape[0] // 2
-        return ax + p[0] - 200, ay + p[1] - 250
-
-    def zone(self, g):
-        if self.score(g, "탑입구", (870, 168, 1005, 210))[0] >= 0.75:
-            return "town"
-        if self.score(g, "탑정상", (870, 168, 1005, 210))[0] >= 0.75:
-            return "field"
-        return "other"
-
-    def screen(self, f):
-        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
-        self.g = g
-        if self.score(g, "상점제목", (800, 10, 920, 60))[0] >= 0.8:
-            return "shop"
-        return super().screen(f)
-
-    def who(self, f):
-        return 1.0, 1.0            # 창 제목(악몽)으로 이미 고른 창
-
-    def field_npc(self):
-        v, p = self.score(self.g, "포탈C", (120, 110, 320, 480))
-        return p if v >= 0.93 else None
-
-    def shop_npc(self):
-        v, p = self.score(self.g, "잡화상인", (40, 110, 200, 480))
-        return p if v >= 0.85 else None
-
-    def potion_low(self, f):
-        """물약 개수가 한 자리 수(10개 미만)인지 — 숫자 칸의 글자 폭으로 봄"""
-        x0, y0, x1, y1 = P_POTION
-        a = f[y0:y1, x0:x1].astype(int)
-        b_, g_, r_ = a[..., 0], a[..., 1], a[..., 2]
-        org = (r_ > 150) & (g_ > 90) & (g_ < 215) & (b_ < 110) & (r_ - b_ > 80)      # 주황 글자만 (흰 물약 그림은 뺌)
-        cols = np.where(org.sum(0) >= 2)[0]
-        if len(cols) == 0:
-            return False           # 숫자가 안 보임(공지 글자에 가려짐 등) → 모름 = 안 삼
-        return int(cols[-1] - cols[0]) <= 7
-
+        n, ok = self._map_gray(f)
+        return f"지도화면 {'예' if ok else '아니오'}"
 
 class TowerRevive(Revive):
     """io 에 walk((dx,dy), 초) · drag(시작, 끝) 이 더 있어야 함"""
@@ -671,8 +657,8 @@ class TowerRevive(Revive):
             self.stage = "hunt"
             self.buy = "no"
             self.walk_n = 0
-            self.wp_i = 0
-            self.last_pos = None
+            self.wp_i = -1
+            self.last_pt = None
             self.auto_n = self.auto_hold = 0
         if self.walk_n < 60:
             if not self.e.hp_ok(f) or self.e.auto(f) == "on":
@@ -684,44 +670,56 @@ class TowerRevive(Revive):
         super()._s_field(f, t, stay)
 
     def _walk_step(self):
-        """지도 열기 → 내 위치 → 지도 닫기 → 다음 경유점 쪽으로 1.2초 걷기 (막히면 옆으로 틀어 봄)"""
+        """지도 열기 → 경유점 그림 찾기 → 지도 닫기 → 다음 경유점 쪽으로 1.2초 (막히면 옆으로)"""
         self.walk_n += 1
         self.io.click(P_MINI)
         time.sleep(1.2)
         img = self.io.grab()
-        pos = self.e.map_pos(Eye.norm(img)) if img is not None else None
+        mv = self.e.map_view(Eye.norm(img)) if img is not None else None
         self.io.click(P_MAPX)
         time.sleep(0.7)
-        if pos is None:
+        wp = TOWER_WP
+        good = {k: v for k, v in (mv[1].items() if mv else []) if v[1] >= 0.72}
+        if not mv or not good:
             if img is not None:
-                self.io.log("   (지도 위치 못 찾음: " + self.e.map_dbg(Eye.norm(img)) + ")")
+                self.io.log("   (지도에서 길을 못 찾음: " + (self.e.map_dbg(Eye.norm(img)) if not mv else
+                            f"경유점 최고 점수 {max(v[1] for v in mv[1].values()):.2f}") + ")")
                 self.io.shot_img("지도못찾음", img)
             self.walk_fail = getattr(self, "walk_fail", 0) + 1
             if self.walk_fail >= 5:
-                self.io.log("⚠ 지도에서 내 위치를 못 찾음 → 그 자리에서 AUTO")
+                self.io.log("⚠ 지도에서 길을 5번 못 찾음 → 그 자리에서 AUTO")
                 self.walk_n = 99
             return
         self.walk_fail = 0
-        wp = TOWER_WP
-        i = getattr(self, "wp_i", 0)
-        if self.walk_n == 1:            # 처음: 가장 가까운 경유점부터
-            i = min(range(len(wp)), key=lambda k: (wp[k][0] - pos[0]) ** 2 + (wp[k][1] - pos[1]) ** 2)
-        while i < len(wp) - 1 and (wp[i][0] - pos[0]) ** 2 + (wp[i][1] - pos[1]) ** 2 < 40 ** 2:
-            i += 1
+        me = mv[0]
+        i = getattr(self, "wp_i", -1)
+        if i < 0 or i not in good:
+            # 지금 지도에 보이는 경유점 중 나와 가장 가까운 것부터 (지난번보다 뒤로 가진 않음)
+            cand = [k for k in good if k >= max(0, i)] or list(good)
+            i = min(cand, key=lambda k: (good[k][0][0] - me[0]) ** 2 + (good[k][0][1] - me[1]) ** 2)
+        while True:
+            p = good[i][0]
+            d2 = (p[0] - me[0]) ** 2 + (p[1] - me[1]) ** 2
+            if d2 < 40 ** 2 and i < len(wp) - 1 and (i + 1) in good:
+                i += 1
+                continue
+            break
         self.wp_i = i
-        dx, dy = wp[i][0] - pos[0], wp[i][1] - pos[1]
+        p = good[i][0]
+        dx, dy = p[0] - me[0], p[1] - me[1]
         if i == len(wp) - 1 and dx * dx + dy * dy < 45 ** 2:
             self.io.log("📍 사냥 자리 도착 → AUTO")
             self.walk_n = 99
             return
-        lp = getattr(self, "last_pos", None)
-        self.last_pos = pos
-        if lp and (lp[0] - pos[0]) ** 2 + (lp[1] - pos[1]) ** 2 < 8 ** 2:     # 안 움직였음 = 막힘 → 옆으로
+        lp = getattr(self, "last_pt", None)
+        self.last_pt = (i, p)
+        moved = not (lp and lp[0] == i and (lp[1][0] - p[0]) ** 2 + (lp[1][1] - p[1]) ** 2 < 6 ** 2)
+        if not moved:          # 경유점이 지도에서 제자리 = 나도 안 움직임 = 막힘 → 옆으로
             self.stuck_n = getattr(self, "stuck_n", 0) + 1
             sgn = 1 if self.stuck_n % 2 else -1
             dx, dy = -dy * sgn, dx * sgn
         else:
             self.stuck_n = 0
-        self.io.log(f"   🚶 내 위치 {pos} → 경유점 {i + 1}/{len(wp)} {wp[i]}" + (" (막힘 → 옆으로)" if self.stuck_n else ""))
+        self.io.log(f"   🚶 경유점 {i + 1}/{len(wp)} 이 지도에서 ({dx:+d}, {dy:+d}) 쪽 (점수 {good[i][1]:.2f})"
+                    + (" (막힘 → 옆으로)" if self.stuck_n else ""))
         self.io.walk((dx, dy), 1.2)
-
