@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "143.4"
+APP_VERSION = "143.5"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -1444,37 +1444,47 @@ class ImageMacroApp:
         self.root.after(200, self._refresh_last_no)
         sf3 = ttk.Frame(r)
         sf3.grid(row=7, column=0, columnspan=2, sticky="ew", padx=5, pady=2)
-        ttk.Button(sf3, text="계정현황", command=self.show_acc_status).pack(side="left", padx=2)
-        ttk.Button(sf3, text="시나리오2 기록", command=lambda: self._open_file("시나리오2_기록.csv")).pack(side="left", padx=2)
-        ttk.Button(sf3, text="실행기록", command=lambda: self._open_file("실행기록.txt")).pack(side="left", padx=2)
-        ttk.Button(sf3, text="막힘기록", command=lambda: self._open_file("막힘기록")).pack(side="left", padx=2)
+        # 아래 버튼 두 줄 · 작은 글씨 (윗줄: 기록·캡처·설정 / 아랫줄: 본케·강화·부활)
+        try:
+            ttk.Style().configure("Small.TButton", font=("맑은 고딕", 8), padding=(2, 0))
+            ttk.Style().configure("Small.TCheckbutton", font=("맑은 고딕", 8))
+        except Exception:
+            pass
+        sf3a = ttk.Frame(sf3)
+        sf3a.pack(side="top", fill="x")
+        sf3b = ttk.Frame(sf3)
+        sf3b.pack(side="top", fill="x", pady=(1, 0))
+        ttk.Button(sf3a, style="Small.TButton", text="계정현황", command=self.show_acc_status).pack(side="left", padx=1)
+        ttk.Button(sf3a, style="Small.TButton", text="시나리오2 기록", command=lambda: self._open_file("시나리오2_기록.csv")).pack(side="left", padx=1)
+        ttk.Button(sf3a, style="Small.TButton", text="실행기록", command=lambda: self._open_file("실행기록.txt")).pack(side="left", padx=1)
+        ttk.Button(sf3a, style="Small.TButton", text="막힘기록", command=lambda: self._open_file("막힘기록")).pack(side="left", padx=1)
         # 자동캡처 = 매크로가 누를 때마다 화면 저장 (문제 찾기용 · 판단에는 안 씀) → 기본 꺼짐
         try:
             self._auto_cap = open(os.path.join(BASE_DIR, "자동캡처설정.txt"), encoding="utf-8").read().strip() == "켜짐"
         except Exception:
             self._auto_cap = False
-        self.autocap_btn = ttk.Button(sf3, command=self.toggle_auto_capture,
+        self.autocap_btn = ttk.Button(sf3a, style="Small.TButton", command=self.toggle_auto_capture,
                                       text="🖼 자동캡처 켜짐" if self._auto_cap else "🖼 자동캡처 꺼짐")
         self.autocap_btn.pack(side="left", padx=2)
-        self.cap_btn = ttk.Button(sf3, text="📸 클릭캡처 꺼짐", command=self.toggle_click_capture)
+        self.cap_btn = ttk.Button(sf3a, style="Small.TButton", text="📸 클릭캡처 꺼짐", command=self.toggle_click_capture)
         self.cap_btn.pack(side="left", padx=2)
-        ttk.Button(sf3, text="📂 캡처폴더", command=self.open_capture_dir).pack(side="left", padx=2)
-        ttk.Button(sf3, text="🖥 화면세팅", command=self.layout_setup).pack(side="left", padx=2)
-        ttk.Button(sf3, text="🏦 통장 계정", command=self._ask_recv_account).pack(side="left", padx=2)
-        ttk.Button(sf3, text="🗡 본케 계정", command=self._ask_hunt_account).pack(side="left", padx=2)
-        ttk.Button(sf3, text="🗡 본케 사냥", command=self.start_hunt).pack(side="left", padx=2)
-        ttk.Button(sf3, text="⚒ 강화 상자", command=self._ask_enh_box).pack(side="left", padx=2)
-        ttk.Button(sf3, text="⚒ 강화", command=self.start_enhance).pack(side="left", padx=2)
-        ttk.Button(sf3, text="💀 부활 복귀", command=self.start_revive).pack(side="left", padx=2)
-        ttk.Button(sf3, text="🧪 복구 시험", command=self._recover_test).pack(side="left", padx=2)
+        ttk.Button(sf3a, style="Small.TButton", text="📂 캡처폴더", command=self.open_capture_dir).pack(side="left", padx=1)
+        ttk.Button(sf3a, style="Small.TButton", text="🖥 화면세팅", command=self.layout_setup).pack(side="left", padx=1)
+        ttk.Button(sf3a, style="Small.TButton", text="🏦 통장 계정", command=self._ask_recv_account).pack(side="left", padx=1)
+        ttk.Button(sf3b, style="Small.TButton", text="🗡 본케 계정", command=self._ask_hunt_account).pack(side="left", padx=1)
+        ttk.Button(sf3b, style="Small.TButton", text="🗡 본케 사냥", command=self.start_hunt).pack(side="left", padx=1)
+        ttk.Button(sf3b, style="Small.TButton", text="⚒ 강화 상자", command=self._ask_enh_box).pack(side="left", padx=1)
+        ttk.Button(sf3b, style="Small.TButton", text="⚒ 강화", command=self.start_enhance).pack(side="left", padx=1)
+        ttk.Button(sf3b, style="Small.TButton", text="💀 부활 복귀", command=self.start_revive).pack(side="left", padx=1)
+        ttk.Button(sf3b, style="Small.TButton", text="🧪 복구 시험", command=self._recover_test).pack(side="left", padx=1)
         try:
             self._chain_on = open(os.path.join(BASE_DIR, "자동연결.txt"), encoding="utf-8").read().strip() != "꺼짐"
         except Exception:
             self._chain_on = True
         self.chain_var = tk.BooleanVar(value=self._chain_on)
-        ttk.Checkbutton(sf3, text="🔁2→1", variable=self.chain_var, command=self.toggle_chain).pack(side="left", padx=2)
+        ttk.Checkbutton(sf3a, style="Small.TCheckbutton", text="🔁2→1", variable=self.chain_var, command=self.toggle_chain).pack(side="left", padx=1)
         self.edit_mode = tk.BooleanVar(value=False)
-        ttk.Checkbutton(sf3, text="편집", variable=self.edit_mode, command=self._apply_edit_mode).pack(side="right", padx=4)
+        ttk.Checkbutton(sf3a, style="Small.TCheckbutton", text="편집", variable=self.edit_mode, command=self._apply_edit_mode).pack(side="right", padx=4)
         self.root.after(100, self._apply_edit_mode)
         self.root.after(300, self._restore_pos)
 
