@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "146.5"
+APP_VERSION = "146.6"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -3970,6 +3970,7 @@ class ImageMacroApp:
 
         hunting = bool(getattr(self, "_hunting", False))
         reviving = bool(getattr(self, "_reviving", False))
+        towering = bool(getattr(self, "_towering", False))
 
         def work():
             try:
@@ -4005,7 +4006,7 @@ class ImageMacroApp:
                 if getattr(self, "cur_path", None):
                     args.append(self.cur_path)
                 if hunting:
-                    args.append("--revive" if reviving else "--hunt")             # 본케 사냥 중이었음 → 다시 켜면 본케 사냥 이어서 (시나리오2 X)
+                    args.append("--tower" if towering else ("--revive" if reviving else "--hunt"))             # 본케 사냥 중이었음 → 다시 켜면 본케 사냥 이어서 (시나리오2 X)
                 elif was:
                     args.append("--autostart")
                 self.ui(lambda: self._restart(args))
@@ -6748,7 +6749,7 @@ class ImageMacroApp:
                 return
         self.stop_flag.clear()
         self.running = True
-        self._hunting = self._reviving = True
+        self._hunting = self._reviving = self._towering = True
         self.set_status("🗼 지배의 탑 사냥 시작 (F8 정지)", "#55efc4")
         threading.Thread(target=self._tower_run, daemon=True).start()
 
@@ -6911,7 +6912,7 @@ class ImageMacroApp:
             log(f"⚠ 지배의 탑 오류: {e}"[:300])
         finally:
             self.running = False
-            self._hunting = self._reviving = False
+            self._hunting = self._reviving = self._towering = False
             self.ui(lambda: self.set_status("정지됨", "#dfe6e9"))
 
     def _hunt_title_hwnd(self):
@@ -9028,7 +9029,7 @@ def main():
     app = ImageMacroApp(root)
     _trace("③ 화면 구성 완료")
     default = os.path.join(BASE_DIR, "시나리오2.json")
-    _args = [a for a in sys.argv[1:] if a not in ("--setup", "--autostart", "--revive")]
+    _args = [a for a in sys.argv[1:] if a not in ("--setup", "--autostart", "--revive", "--hunt", "--tower")]
     path = _args[0] if _args else (default if os.path.exists(default) else None)
     if path:
         root.after(200, lambda: app.load(path))
@@ -9042,7 +9043,9 @@ def main():
         _resume = os.path.exists(_rec) and time.time() - int(open(_rec).read().strip() or 0) < 3 * 3600
     except Exception:
         _resume = False
-    if "--revive" in sys.argv:
+    if "--tower" in sys.argv:
+        root.after(4000, app.start_tower)       # 업데이트 후 다시 켬 → 탑 사냥 이어서
+    elif "--revive" in sys.argv:
         root.after(4000, app.start_revive)      # 업데이트 후 다시 켬 → 부활 복귀 이어서
     elif "--hunt" in sys.argv:
         root.after(4000, app.start_hunt)            # 업데이트 후 다시 켬 → 본케 사냥 이어서
