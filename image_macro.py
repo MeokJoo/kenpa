@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "143.5"
+APP_VERSION = "143.6"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7227,6 +7227,7 @@ class ImageMacroApp:
         x = self._enh_inv_open(log)
         if not x:
             return False
+        self._enh_click(self._enh_at(x, self.INV_X, (933, 123)), 1, 0.8)        # 검색 초기화 (검색돼 있으면 칸 수가 검색된 개수로 나옴)
         n = self._enh_count(x)
         if n is None:
             time.sleep(0.5)
@@ -7239,25 +7240,15 @@ class ImageMacroApp:
             log("⛔ 소지품이 꽉 찼어요 (5강 화룡의 수정 정리 필요) → 멈춤")
             return "stop"
         b = self._enh_find("강_상자.png", 0.8, self.INV_GRID, x)
-        if not b:      # 소지품 검색창에 '화룡' → 상자·수정만 보이게
-            log("🔎 상자가 안 보임 → 소지품 검색 '화룡'")
-            self._enh_click(self._enh_at(x, self.INV_X, (933, 123)), 1, 0.6)        # 초기화 (검색어 지움)
-            self._enh_click(self._enh_at(x, self.INV_X, (730, 123)), 1, 0.6)        # 검색창
-            try:
-                self._paste_text("화룡")
-                time.sleep(0.3)
-                self._tap(keyboard.Key.enter)
-            except Exception:
-                pass
-            time.sleep(1.2)
-            b = self._enh_find("강_상자.png", 0.8, self.INV_GRID, x)
-        if not b:      # 맨 위로 올려서 한 번 더
+        if not b:      # 소지품 맨 위로 올려서 다시 (검색은 안 씀: 검색하면 칸 수가 검색된 개수로 바뀜)
+            log("↑ 상자가 안 보임 → 소지품 맨 위로 올림")
             self._hunt_front()
             self.ms.position = (int(x[0] - 340 * (self._enh_k or 1)), int(x[1] + 220 * (self._enh_k or 1)))
-            for _ in range(6):
-                self.ms.scroll(0, 3)
-                time.sleep(0.15)
-            time.sleep(0.6)
+            time.sleep(0.2)
+            for _ in range(15):
+                self.ms.scroll(0, 1)
+                time.sleep(0.08)
+            time.sleep(0.8)
             b = self._enh_find("강_상자.png", 0.8, self.INV_GRID, x)
         if not b:
             log("⛔ 소지품에 화룡의 수정 상자가 없어요 → 멈춤")
