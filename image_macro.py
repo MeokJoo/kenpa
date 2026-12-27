@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "146"
+APP_VERSION = "146.1"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -6775,7 +6775,7 @@ class ImageMacroApp:
                 c = app._hunt_client()
                 if not c or c[2] < 300:
                     return None
-                g = area.get(c[2:]) or (0, 0, c[2], c[3])
+                g = (0, 0, int(round(c[3] * 1020 / 574.0)), c[3])     # 게임 화면 = 창 왼쪽 위부터 16:9 (강화 매크로와 같은 기준)
                 k = g[2] / 1020.0
                 return int(c[0] + g[0] + p[0] * k), int(c[1] + g[1] + p[1] * k)
 
@@ -6784,11 +6784,8 @@ class ImageMacroApp:
                 if not c or c[2] < 300:
                     return None
                 im = np.array(sc.grab({"left": c[0], "top": c[1], "width": c[2], "height": c[3]}))[..., :3].copy()
-                if c[2:] not in area:
-                    g = eye.locate(im) or (0, 0, c[2], c[3])
-                    area[c[2:]] = g
-                x, y, w, h = area[c[2:]]
-                return im[y:y + h, x:x + w].copy()
+                w = min(c[2], int(round(c[3] * 1020 / 574.0)))
+                return im[:, :w].copy()
 
             class IO:
                 def click(self, p):
@@ -6828,7 +6825,7 @@ class ImageMacroApp:
                     if not c:
                         return
                     c2 = app._hunt_client()
-                    r = int(45 * (c2[2] / 1388.0)) if c2 else 45
+                    r = int(85 * (c2[3] / 781.0)) if c2 else 85          # 조이스틱을 크게 끌어야 제대로 걸음
                     n = (d[0] ** 2 + d[1] ** 2) ** 0.5 or 1
                     tx, ty = int(c[0] + d[0] / n * r), int(c[1] + d[1] / n * r)
                     raise_win()
