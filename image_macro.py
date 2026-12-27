@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "143.9"
+APP_VERSION = "144"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7246,9 +7246,9 @@ class ImageMacroApp:
             log("⚠ 소지품 칸 수(○○○/300)를 못 읽었어요 → 다시")
             return False
         free = 300 - n
-        if free < 1:
-            log("⛔ 소지품이 꽉 찼어요 (5강 화룡의 수정 정리 필요) → 멈춤")
-            return "stop"
+        if free < 1:      # 칸이 없으면 제작은 건너뛰고 있는 +3부터 강화
+            log("🎒 소지품 300/300 → 제작 건너뛰고 강화부터")
+            return True
         b = self._enh_find("강_상자.png", 0.8, self.INV_GRID, x)
         if not b:      # 소지품 맨 위로 올려서 다시 (검색은 안 씀: 검색하면 칸 수가 검색된 개수로 바뀜)
             log("↑ 상자가 안 보임 → 소지품 맨 위로 올림")
@@ -7360,12 +7360,12 @@ class ImageMacroApp:
         if not b:
             log("⚠ 일괄 선택 창이 안 떠요")
             return False
-        self._enh_click(self._enh_at(b, (1035, 126), (1215, 327)), 1, 0.4)       # +3 체크
+        # +3 체크: 이미 체크돼 있으면 또 누르면 풀림 → 체크(주황 표시) 안 돼 있을 때만 누름
+        for _ in range(3):
+            if self._enh_checked(b):
+                break
+            self._enh_click(self._enh_at(b, (1035, 126), (1215, 327)), 1, 0.4)
         self._enh_click(self._enh_at(b, (1035, 126), (1165, 607)), 1, 1.0)       # 확인
-        if not self._enh_list_has(s):
-            time.sleep(0.6)
-            if not self._enh_list_has(s):
-                return "empty"
         p5 = self._enh_find("강_플5.png", 0.95, (-630, -145, -120, -95), s)        # +5 (단계 줄이 바뀌어도 글자로 찾음)
         self._enh_click(p5 or self._enh_at(s, (1074, 607), (672, 487)), 1, 0.6)
         st = self._enh_at(s, (1074, 607), (697, 606))                            # 강화 시작
@@ -7378,31 +7378,42 @@ class ImageMacroApp:
             if lit:
                 break
             time.sleep(0.25)
-        if not lit:
-            log("⛔ +5를 눌러도 '강화 시작'이 켜지지 않아요 (주문서 없음?) → 멈춤")
-            return "stop"
+        if not lit:      # +3이 없음(다 강화함) 또는 주문서 없음 → 다시 제작해 보고, 제작 직후에도 그러면 멈춤
+            return "empty"
         log("▶ +3 전부 → +5 강화 시작")
         self._enh_click(st, 1, 0.8)
         c = self._enh_wait("강_진행확인.png", 5, 0.75)
         if c:
             self._enh_click(self._enh_at(c, (695, 516), (815, 641)), 1, 1.5)     # 확인
         end = time.perf_counter() + 1200
-        empty = 0
+        gray = 0
         while not self.stop_flag.is_set() and time.perf_counter() < end:
             c = self._enh_find("강_진행확인.png", 0.75)
             if c:
                 self._enh_click(self._enh_at(c, (695, 516), (815, 641)), 1, 1.0)
                 continue
-            s2 = self._enh_find("강_단계선택.png", 0.8)
-            if s2 and not self._enh_list_has(s2):
-                empty += 1
-                if empty >= 3:
-                    log("✅ 강화 끝 (목록 비었음)")
-                    return True
-            else:
-                empty = 0
+            # 강화 중엔 아래 버튼이 빨간 '취소' → 끝나면 회색 (5강 된 건 목록에 남아 있어서 목록으로는 못 봄)
+            red = False
+            for px in ((612, 600), (630, 612), (770, 600), (790, 612)):
+                bb, gg, rr = self._enh_px(self._enh_at(s, (1074, 607), px))
+                if rr > 100 and rr > gg + 50:
+                    red = True
+            gray = 0 if red else gray + 1
+            if gray >= 3:
+                log("✅ 강화 끝")
+                return True
             time.sleep(1.0)
         return True
+
+    def _enh_checked(self, b):
+        """일괄 선택 +3 칸에 주황 체크 표시가 있는지"""
+        k = self._enh_k or 1.0
+        p = self._enh_at(b, (1035, 126), (1200, 312))
+        with mss.mss() as sc:
+            im = np.array(sc.grab({"left": p[0], "top": p[1], "width": max(4, int(30 * k)), "height": max(4, int(30 * k))}))
+        r = im[:, :, :3].reshape(-1, 3).astype(int)
+        m = (r[:, 2] > 180) & (r[:, 1] > 90) & (r[:, 0] < 90) & (r[:, 2] - r[:, 0] > 110)
+        return int(m.sum()) >= 30
 
     def _enh_run(self):
         log = self._srv_log
@@ -7412,6 +7423,7 @@ class ImageMacroApp:
                 return
             log("⚒ 강화 매크로 시작: 상자로 +3 화룡의 수정 제작(빈칸만큼) → +3→+5 다중 강화 → 반복 (F8 정지)")
             fails = 0
+            self._enh_empty_n = 0
             while not self.stop_flag.is_set():
                 if fails >= 6:
                     log("⛔ 6번 연속 진행 못 함 → 멈춤 (화면 확인 필요)")
@@ -7429,13 +7441,22 @@ class ImageMacroApp:
                     self._enh_escape()
                     continue
                 fails = 0
+                did = False
                 while not self.stop_flag.is_set():
                     r = self._enh_one_batch(log, s)
                     if r == "stop":
                         return
                     if r == "empty":
+                        if not did:
+                            empty_after_craft = getattr(self, "_enh_empty_n", 0) + 1
+                            self._enh_empty_n = empty_after_craft
+                            if empty_after_craft >= 2:
+                                log("⛔ 강화할 +3이 없고 더 만들지도 못함 (주문서·상자·소지품 칸 확인) → 멈춤")
+                                return
                         log("↺ +3 없음 → 창 닫고 다시 제작")
                         break
+                    did = True
+                    self._enh_empty_n = 0
                     if not r:
                         fails += 1
                         break
