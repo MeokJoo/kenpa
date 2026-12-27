@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "143.8"
+APP_VERSION = "143.9"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7369,8 +7369,16 @@ class ImageMacroApp:
         p5 = self._enh_find("강_플5.png", 0.95, (-630, -145, -120, -95), s)        # +5 (단계 줄이 바뀌어도 글자로 찾음)
         self._enh_click(p5 or self._enh_at(s, (1074, 607), (672, 487)), 1, 0.6)
         st = self._enh_at(s, (1074, 607), (697, 606))                            # 강화 시작
-        bb, gg, rr = self._enh_px(self._enh_at(s, (1074, 607), (590, 599)))      # 버튼 왼쪽 바탕: 빨강 = 켜짐
-        if not (rr > 100 and rr > gg + 60):
+        lit = False
+        for _ in range(8):       # 버튼 바탕 빨강 = 켜짐 (켜지는 데 조금 걸릴 수 있어 2초까지 봄, 여러 점 중 하나라도)
+            for px in ((612, 600), (630, 612), (770, 600), (790, 612)):
+                bb, gg, rr = self._enh_px(self._enh_at(s, (1074, 607), px))
+                if rr > 100 and rr > gg + 50:
+                    lit = True
+            if lit:
+                break
+            time.sleep(0.25)
+        if not lit:
             log("⛔ +5를 눌러도 '강화 시작'이 켜지지 않아요 (주문서 없음?) → 멈춤")
             return "stop"
         log("▶ +3 전부 → +5 강화 시작")
