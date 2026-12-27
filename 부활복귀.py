@@ -549,6 +549,43 @@ class TowerEye(Eye):
         n, ok = self._map_gray(f)
         return f"지도화면 {'예' if ok else '아니오'}"
 
+    def zone(self, g):
+        if self.score(g, "탑입구", (870, 168, 1005, 210))[0] >= 0.75:
+            return "town"
+        if self.score(g, "탑정상", (870, 168, 1005, 210))[0] >= 0.75:
+            return "field"
+        return "other"
+
+    def screen(self, f):
+        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+        self.g = g
+        if self.score(g, "상점제목", (800, 10, 920, 60))[0] >= 0.8:
+            return "shop"
+        return super().screen(f)
+
+    def who(self, f):
+        return 1.0, 1.0            # 창 제목(악몽)으로 이미 고른 창
+
+    def field_npc(self):
+        v, p = self.score(self.g, "포탈C", (120, 110, 320, 480))
+        return p if v >= 0.93 else None
+
+    def shop_npc(self):
+        v, p = self.score(self.g, "잡화상인", (40, 110, 200, 480))
+        return p if v >= 0.85 else None
+
+    def potion_low(self, f):
+        """물약 개수가 한 자리 수(10개 미만)인지 — 숫자 칸의 글자 폭으로 봄"""
+        x0, y0, x1, y1 = P_POTION
+        a = f[y0:y1, x0:x1].astype(int)
+        b_, g_, r_ = a[..., 0], a[..., 1], a[..., 2]
+        org = (r_ > 150) & (g_ > 90) & (g_ < 215) & (b_ < 110) & (r_ - b_ > 80)      # 주황 글자만 (흰 물약 그림은 뺌)
+        cols = np.where(org.sum(0) >= 2)[0]
+        if len(cols) == 0:
+            return False           # 숫자가 안 보임(공지 글자에 가려짐 등) → 모름 = 안 삼
+        return int(cols[-1] - cols[0]) <= 7
+
+
 class TowerRevive(Revive):
     """io 에 walk((dx,dy), 초) · drag(시작, 끝) 이 더 있어야 함"""
 
