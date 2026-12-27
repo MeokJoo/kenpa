@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "143.6"
+APP_VERSION = "143.7"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7149,7 +7149,17 @@ class ImageMacroApp:
         with mss.mss() as sc:
             im = np.array(sc.grab({"left": int(x[0] - 100 * k), "top": int(x[1] + 414 * k),
                                    "width": int(122 * k), "height": int(30 * k)}))[:, :, :3]
-        return enh_read_count(im, k)
+        n = enh_read_count(im, k)
+        if n is None:      # 못 읽으면 그 부분 그림을 남김 (원인 확인용)
+            try:
+                cv2.imencode(".png", np.ascontiguousarray(im))[1].tofile(os.path.join(BASE_DIR, "강화_칸수못읽음.png"))
+                s = self._enh_shot()
+                if s:
+                    cv2.imencode(".png", s[0])[1].tofile(os.path.join(BASE_DIR, "강화_칸수못읽음_전체.png"))
+                self._srv_log(f"   (칸 수 자리: X={x} 배율={k:.3f})")
+            except Exception:
+                pass
+        return n
 
     def _enh_open_boxes(self, log):
         """상자 더블클릭 → 직접입력 → (300 − 지금 칸) 입력 → 확인 → 모두 확인 → 다 들어오면 취소.
