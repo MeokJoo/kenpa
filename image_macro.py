@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "145"
+APP_VERSION = "145.1"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7075,17 +7075,16 @@ class ImageMacroApp:
         return ox + best[0], oy + best[1]
 
     def _enh_calib(self, g):
-        """화면 배율 찾기: 큰 그림부터 넓게 → 잘게 (숫자 읽기에 정확한 배율이 필요)"""
+        """화면 배율: 게임 화면 세로 ÷ 781 을 기본으로, 보이는 그림이 있으면 그 근처(±5%)에서 잘게 맞춤
+        (넓게 찾으면 엉뚱한 그림에 맞아 배율이 틀어져서 아무것도 못 찾게 됨)"""
         k0 = g.shape[0] / float(ENH_REF_H)
-        for n in ("강_소지품표시.png", "강_단계선택.png", "강_다중탭.png", "강_모두확인.png", "강_보상제목.png", "강_소지품X.png", "강_가방.png"):
-            best = max((enh_match(g, n, k0 * f) + (k0 * f,) for f in np.arange(0.70, 1.31, 0.03)), key=lambda r: r[2])
-            if best[2] < 0.8:
-                continue
-            best = max((enh_match(g, n, best[3] * f) + (best[3] * f,) for f in np.arange(0.97, 1.031, 0.004)),
-                       key=lambda r: r[2])
-            self._enh_k = best[3]
-            return True
-        return False
+        for n in ("강_소지품표시.png", "강_단계선택.png", "강_다중탭.png", "강_모두확인.png", "강_제작제목.png", "강_소지품X.png", "강_가방.png"):
+            best = max((enh_match(g, n, k0 * f) + (k0 * f,) for f in np.arange(0.95, 1.051, 0.005)), key=lambda r: r[2])
+            if best[2] >= 0.88:
+                self._enh_k = best[3]
+                return True
+        self._enh_k = k0
+        return True
 
     def _enh_wait(self, name, sec, thr=0.8, area=None, anchor=None):
         end = time.perf_counter() + sec
@@ -7139,7 +7138,7 @@ class ImageMacroApp:
             if not c:
                 return None
             k = self._enh_k or c[3] / float(ENH_REF_H)
-            bag = self._enh_find("강_가방.png", 0.7)
+            bag = self._enh_find("강_가방.png", 0.85)
             self._enh_click(bag or (int(c[0] + self.INV_BTN[0] * k), int(c[1] + self.INV_BTN[1] * k)), 1, 1.2)
         log("⚠ 소지품 창을 못 열었어요")
         return None
