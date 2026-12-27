@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "143.7"
+APP_VERSION = "143.8"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7147,8 +7147,8 @@ class ImageMacroApp:
     def _enh_count(self, x):
         k = self._enh_k or 1.0
         with mss.mss() as sc:
-            im = np.array(sc.grab({"left": int(x[0] - 100 * k), "top": int(x[1] + 414 * k),
-                                   "width": int(122 * k), "height": int(30 * k)}))[:, :, :3]
+            im = np.array(sc.grab({"left": int(x[0] - 110 * k), "top": int(x[1] + 402 * k),
+                                   "width": int(140 * k), "height": int(56 * k)}))[:, :, :3]
         n = enh_read_count(im, k)
         if n is None:      # 못 읽으면 그 부분 그림을 남김 (원인 확인용)
             try:
