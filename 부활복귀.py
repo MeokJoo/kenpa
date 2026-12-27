@@ -489,7 +489,35 @@ P_JOY = (153, 453)          # 조이스틱 가운데 (가로 1020 기준)
 P_POTION = (262, 44, 300, 62)     # 물약 개수 숫자 칸
 
 
+TOWER_WP = [(617, 418), (504, 429), (423, 413), (381, 373), (398, 338), (474, 302), (545, 282), (605, 252),
+            (706, 196), (787, 161), (847, 121), (928, 95), (1009, 105), (1070, 141), (1120, 146), (1170, 126), (1211, 121)]
+P_MINI, P_MAPX = (938, 128), (981, 35)     # 미니맵(누르면 지도) · 지도 X
+
+
 class TowerEye(Eye):
+    def __init__(self, img_dir):
+        super().__init__(img_dir)
+        rd = lambda n, fl: cv2.imdecode(np.fromfile(os.path.join(img_dir, n), np.uint8), fl)
+        self.map_ref = rd("탑_지도.png", cv2.IMREAD_GRAYSCALE)        # 사람이 그려 준 길이 있는 지도 (원래 크기 1388 기준)
+        self.map_arrow = rd("탑_화살표.png", cv2.IMREAD_GRAYSCALE)
+        self.map_title = rd("탑_지도제목.png", cv2.IMREAD_GRAYSCALE)
+
+    def map_pos(self, f):
+        """지도 화면(f) → 기준 지도에서 내 위치 (x, y) · 지도 화면이 아니거나 못 찾으면 None
+        지도는 내 위치에 따라 움직이므로: 지도 가운데 부분을 기준 지도에서 찾아 어긋난 만큼 더함"""
+        n = cv2.cvtColor(cv2.resize(f, (1388, 781), interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2GRAY)
+        if float(cv2.minMaxLoc(cv2.matchTemplate(n[10:90, 1050:1300], self.map_title, cv2.TM_CCOEFF_NORMED))[1]) < 0.75:
+            return None
+        _, v, _, p = cv2.minMaxLoc(cv2.matchTemplate(self.map_ref, n[250:650, 200:1100], cv2.TM_CCOEFF_NORMED))
+        if v < 0.55:
+            return None
+        _, va, _, pa = cv2.minMaxLoc(cv2.matchTemplate(n[150:700, :], self.map_arrow, cv2.TM_CCOEFF_NORMED))
+        if va < 0.6:
+            return None
+        ax = pa[0] + self.map_arrow.shape[1] // 2
+        ay = 150 + pa[1] + self.map_arrow.shape[0] // 2
+        return ax + p[0] - 200, ay + p[1] - 250
+
     def zone(self, g):
         if self.score(g, "탑입구", (870, 168, 1005, 210))[0] >= 0.75:
             return "town"
@@ -635,17 +663,53 @@ class TowerRevive(Revive):
             self.stage = "hunt"
             self.buy = "no"
             self.walk_n = 0
+            self.wp_i = 0
+            self.last_pos = None
             self.auto_n = self.auto_hold = 0
-        if self.walk_n < 22:                     # 오른쪽 위로 1초씩 22번 (약 40초 걸음)
+        if self.walk_n < 60:
             if not self.e.hp_ok(f) or self.e.auto(f) == "on":
                 self.io.log("⚔ 걸어가다 맞음(HP 80% 아래) → 걷기 멈추고 AUTO")
                 self.walk_n = 99
             else:
-                self.walk_n += 1
-                d = (1.0, -0.55) if self.walk_n % 6 else (0.6, -1.0)
-                self.io.walk(d, 1.0)
+                self._walk_step()
                 return
-        if self.walk_n == 22:
-            self.walk_n = 99
-            self.io.log("📍 사냥 자리 도착 → AUTO")
         super()._s_field(f, t, stay)
+
+    def _walk_step(self):
+        """지도 열기 → 내 위치 → 지도 닫기 → 다음 경유점 쪽으로 1.2초 걷기 (막히면 옆으로 틀어 봄)"""
+        self.walk_n += 1
+        self.io.click(P_MINI)
+        time.sleep(1.2)
+        img = self.io.grab()
+        pos = self.e.map_pos(Eye.norm(img)) if img is not None else None
+        self.io.click(P_MAPX)
+        time.sleep(0.7)
+        if pos is None:
+            self.walk_fail = getattr(self, "walk_fail", 0) + 1
+            if self.walk_fail >= 5:
+                self.io.log("⚠ 지도에서 내 위치를 못 찾음 → 그 자리에서 AUTO")
+                self.walk_n = 99
+            return
+        self.walk_fail = 0
+        wp = TOWER_WP
+        i = getattr(self, "wp_i", 0)
+        if self.walk_n == 1:            # 처음: 가장 가까운 경유점부터
+            i = min(range(len(wp)), key=lambda k: (wp[k][0] - pos[0]) ** 2 + (wp[k][1] - pos[1]) ** 2)
+        while i < len(wp) - 1 and (wp[i][0] - pos[0]) ** 2 + (wp[i][1] - pos[1]) ** 2 < 40 ** 2:
+            i += 1
+        self.wp_i = i
+        dx, dy = wp[i][0] - pos[0], wp[i][1] - pos[1]
+        if i == len(wp) - 1 and dx * dx + dy * dy < 45 ** 2:
+            self.io.log("📍 사냥 자리 도착 → AUTO")
+            self.walk_n = 99
+            return
+        lp = getattr(self, "last_pos", None)
+        self.last_pos = pos
+        if lp and (lp[0] - pos[0]) ** 2 + (lp[1] - pos[1]) ** 2 < 8 ** 2:     # 안 움직였음 = 막힘 → 옆으로
+            self.stuck_n = getattr(self, "stuck_n", 0) + 1
+            sgn = 1 if self.stuck_n % 2 else -1
+            dx, dy = -dy * sgn, dx * sgn
+        else:
+            self.stuck_n = 0
+        self.io.walk((dx, dy), 1.2)
+
