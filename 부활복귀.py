@@ -480,3 +480,172 @@ class Revive:
             self.io.log("⚠ 3분째 모르는 화면 (다른 지역·점검·다른 창) → 누르지 않고 기다림 (화면은 막힘기록에 저장)")
         if stay >= 5:
             self.io.status("모르는 화면 → 기다리는 중")
+
+
+# ===================== 🗼 지배의 탑 (본케 '악몽') =====================
+# 죽음 → 재시작 → 경험치 복구(초록 십자가) → (물약 모자라면 잡화상인에서 1000개) → NPC → '지배의 탑 정상 포탈 C'
+# → 이동 확인 → 지배의 탑 정상 → 오른쪽 위로 걸어감(맞으면 바로 AUTO) → AUTO
+P_JOY = (153, 453)          # 조이스틱 가운데 (가로 1020 기준)
+P_POTION = (262, 44, 300, 62)     # 물약 개수 숫자 칸
+
+
+class TowerEye(Eye):
+    def zone(self, g):
+        if self.score(g, "탑입구", (870, 168, 1005, 210))[0] >= 0.75:
+            return "town"
+        if self.score(g, "탑정상", (870, 168, 1005, 210))[0] >= 0.75:
+            return "field"
+        return "other"
+
+    def screen(self, f):
+        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+        self.g = g
+        if self.score(g, "상점제목", (800, 10, 920, 60))[0] >= 0.8:
+            return "shop"
+        return super().screen(f)
+
+    def who(self, f):
+        return 1.0, 1.0            # 창 제목(악몽)으로 이미 고른 창
+
+    def field_npc(self):
+        v, p = self.score(self.g, "포탈C", (120, 110, 320, 480))
+        return p if v >= 0.93 else None
+
+    def shop_npc(self):
+        v, p = self.score(self.g, "잡화상인", (40, 110, 200, 480))
+        return p if v >= 0.85 else None
+
+    def potion_low(self, f):
+        """물약 개수가 한 자리 수(10개 미만)인지 — 숫자 칸의 글자 폭으로 봄"""
+        x0, y0, x1, y1 = P_POTION
+        a = f[y0:y1, x0:x1].astype(int)
+        b_, g_, r_ = a[..., 0], a[..., 1], a[..., 2]
+        org = (r_ > 150) & (g_ > 90) & (g_ < 215) & (b_ < 110) & (r_ - b_ > 80)      # 주황 글자만 (흰 물약 그림은 뺌)
+        cols = np.where(org.sum(0) >= 2)[0]
+        if len(cols) == 0:
+            return False           # 숫자가 안 보임(공지 글자에 가려짐 등) → 모름 = 안 삼
+        return int(cols[-1] - cols[0]) <= 7
+
+
+class TowerRevive(Revive):
+    """io 에 walk((dx,dy), 초) · drag(시작, 끝) 이 더 있어야 함"""
+
+    def __init__(self, eye, io, now=time.time):
+        super().__init__(eye, io, now=now, stone_last=now() + 10 ** 9)
+        self.buy = "no"            # no → need → npc → shop → done
+        self.walk_n = 0
+        self.walk_hp = True
+
+    def not_mine(self, f, s, t):
+        return False
+
+    def _s_town(self, f, t, stay):
+        if self.stage == "heal" and self.buy == "no" and self.e.potion_low(f):
+            self.buy = "need"
+            self.io.log("🧪 물약이 10개 아래 → 잡화상인에서 1000개 사기")
+        if self.stage == "heal" and self.buy in ("need", "npc"):
+            if t < self.t_wait:
+                return
+            if self._click("npc", P_NPC, 5):
+                self.buy = "npc"
+                self.t_wait = t + 2
+            return
+        if self.stage == "heal" and self.buy == "shop":
+            # 잡화상인 앞으로 순간이동한 뒤: 화면의 '[잡화상인]' 글자 아래(사람)를 눌러 상점 열기
+            if t < self.t_wait:
+                return
+            v, p = self.e.score(self.e.g, "잡화라벨", (0, 60, 1020, 520))
+            if v >= 0.8:
+                if self._click("shopper", (p[0], p[1] + 40), 4):
+                    self.io.log("▶ 잡화상인 누름 → 상점")
+                    self.t_wait = t + 3
+                return
+            if stay >= 15:
+                self.io.log("⚠ 잡화상인이 화면에 안 보임 → 물약은 건너뜀")
+                self.buy = "done"
+            return
+        if self.stage == "recover":
+            self.walk_n = 0
+        super()._s_town(f, t, stay)
+
+    def _s_npc(self, f, t, stay):
+        if self.buy in ("need", "npc") and self.stage == "heal":
+            if stay < 0.8 or t < self.t_wait:
+                return
+            p = self.e.shop_npc()
+            if p and self._click("shopnpc", p, 6):
+                self.io.log("▶ NPC 즉시 이동 → 잡화상인")
+                self.buy = "shop"
+                self.t_wait = t + 4
+            elif not p:
+                self.io.drag((P_LIST[0], 300), (P_LIST[0], 420))    # 위로 올려서 다시
+                self.t_wait = t + 1.2
+            return
+        if self.stage != "travel":
+            self._click("close", P_CLOSE, 2)
+            return
+        if stay < 0.8 or t < self.t_wait:
+            return
+        p = self.e.field_npc()
+        if p:
+            if self._click("tele", p, 6):
+                self.io.log("▶ 지배의 탑 정상 포탈 C")
+                self.t_try += 1
+                self.t_wait = t + 6
+        elif self.t_scroll < 6:
+            self.t_scroll += 1
+            self.io.drag((P_LIST[0], 440), (P_LIST[0], 220))       # 목록은 휠이 아니라 끌어서 내림
+            self.t_wait = t + 1.2
+        elif self._click("close", P_CLOSE, 2):
+            self.io.shot("포탈C없음")
+            self.io.log("⚠ NPC 목록에 '지배의 탑 정상 포탈 C'가 없음 → 1분 뒤 다시")
+            self.t_scroll = 0
+            self.t_wait = t + 60
+
+    def _s_shop(self, f, t, stay):
+        if self.buy != "shop":
+            self._click("close", (982, 34), 2)
+            return
+        if stay < 1 or t < self.t_wait:
+            return
+        g = self.e.g
+        v, p = self.e.score(g, "강력물약", (60, 130, 320, 440))
+        if v < 0.8:
+            self.io.log("⚠ 상점에 강력 체력 회복제가 안 보임 → 닫음")
+            self.buy = "done"
+            self._click("close", (982, 34), 2)
+            return
+        self.io.click(p)
+        time.sleep(0.8)
+        v2, q = self.e.score(g, "천개", (300, 480, 560, 540))
+        self.io.click(q if v2 >= 0.75 else (505, 516))
+        time.sleep(0.8)
+        self.io.click((911, 516))            # 모두 구매
+        time.sleep(1.5)
+        self.io.log("✅ 강력 체력 회복제 1000개 구매")
+        self.buy = "done"
+        self._click("close", (982, 34), 2)
+        self.t_wait = t + 2
+
+    def _s_field(self, f, t, stay):
+        if self.stage != "hunt":
+            if stay < 1.5:
+                return
+            self.io.log("✅ 지배의 탑 정상 도착 → 사냥 자리로 걸어감 (맞으면 바로 AUTO)")
+            self.stage = "hunt"
+            self.buy = "no"
+            self.walk_n = 0
+            self.auto_n = self.auto_hold = 0
+        if self.walk_n < 22:                     # 오른쪽 위로 1초씩 22번 (약 40초 걸음)
+            if not self.e.hp_ok(f) or self.e.auto(f) == "on":
+                self.io.log("⚔ 걸어가다 맞음(HP 80% 아래) → 걷기 멈추고 AUTO")
+                self.walk_n = 99
+            else:
+                self.walk_n += 1
+                d = (1.0, -0.55) if self.walk_n % 6 else (0.6, -1.0)
+                self.io.walk(d, 1.0)
+                return
+        if self.walk_n == 22:
+            self.walk_n = 99
+            self.io.log("📍 사냥 자리 도착 → AUTO")
+        super()._s_field(f, t, stay)

@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "145.2"
+APP_VERSION = "146"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -1479,6 +1479,7 @@ class ImageMacroApp:
         ttk.Button(sf3a, style="Small.TButton", text="🏦 통장 계정", command=self._ask_recv_account).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="🗡 본케 계정", command=self._ask_hunt_account).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="🗡 본케 사냥", command=self.start_hunt).pack(side="left", padx=1)
+        ttk.Button(sf3b, style="Small.TButton", text="🗼 탑 사냥", command=self.start_tower).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="⚒ 강화 상자", command=self._ask_enh_box).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="⚒ 강화", command=self.start_enhance).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="💀 부활 복귀", command=self.start_revive).pack(side="left", padx=1)
@@ -6684,6 +6685,225 @@ class ImageMacroApp:
             return True
         log("⚠ 사냥터 이동을 끝까지 못 함 → 1분 뒤 다시")
         return False
+
+    def _tower_login(self, acc, log):
+        """(지배의 탑) 서버 온라인 기다리기 → 본케 접속 (이미 켜져 있으면 그 창) — 사냥터 이동은 TowerRevive 가 함"""
+        if not self._hunt_alive():
+            h0 = self._hunt_title_hwnd()
+            if h0:
+                self._last_login_hwnd = h0
+                log("본케(악몽) 창이 이미 켜져 있음 → 접속은 건너뛰고 그 창으로 진행")
+        if not self._hunt_alive():
+            t0 = time.time()
+            waited = False
+            last_note = 0
+            while not self.stop_flag.is_set():
+                st = self._server_online(True)
+                if st:
+                    break
+                waited = True
+                left = int(time.time() - t0)
+                self.ui(lambda l=left: self.set_status(f"🗡 서버 기다리는 중 ({l // 60}분 {l % 60}초, F8 정지)", "#ffeaa7"))
+                if time.time() - last_note >= 300:
+                    last_note = time.time()
+                    log(f"⏳ 서버 온라인 아님 ({left // 60}분째)" + (" · 접속기를 못 찾음" if st is None else ""))
+                if not self._wait(30):
+                    return False
+            if self.stop_flag.is_set():
+                return False
+            if waited:
+                log("✅ 서버 온라인 → 3분 뒤 본케 접속 (막 켜진 직후 로그인 실패 방지)")
+                if not self._wait(180):
+                    return False
+            cfg = getattr(self, "_last_cfg", None) or {"game_keys": False, "step_gap": 0.5, "name_len": 8}
+            ok = False
+            for k in range(6):
+                if self.stop_flag.is_set():
+                    return False
+                self._last_login_hwnd = None
+                r = self._hunt_login(acc, cfg, log)
+                if r and self._hunt_alive():
+                    ok = True
+                    break
+                if r == "close":
+                    self._hunt_close()
+                self._close_new_client()
+                self._dismiss_error_popups()
+                log(f"본케 접속 {k + 1}번째 실패 → 1분 뒤 다시")
+                if not self._wait(60):
+                    return False
+            if not ok:
+                log("⚠ 본케 접속 6번 실패 → 1분 뒤 서버 확인부터 다시")
+                return False
+            log("✅ 본케 접속됨 → 사냥터로 이동")
+        return True
+
+    def start_tower(self):
+        if self.running:
+            self.set_status("다른 작업이 돌고 있어요 → 정지(F8) 후 다시", "#ff7675")
+            return
+        if not self._hunt_account():
+            self._ask_hunt_account()
+            if not self._hunt_account():
+                return
+        self.stop_flag.clear()
+        self.running = True
+        self._hunting = self._reviving = True
+        self.set_status("🗼 지배의 탑 사냥 시작 (F8 정지)", "#55efc4")
+        threading.Thread(target=self._tower_run, daemon=True).start()
+
+    def _tower_run(self):
+        """본케(악몽) 지배의 탑: 접속 끊기면 재접속 → 죽으면 재시작·복구·물약 → 포탈 C → 정상 → 걸어가서 AUTO (F8까지)"""
+        log = self._srv_log
+        try:
+            from 부활복귀 import TowerEye, TowerRevive, Eye, P_JOY
+            u = ctypes.windll.user32
+            app = self
+            acc = self._hunt_account()
+            eye = TowerEye(IMG_DIR)
+            area = {}
+            last = {"st": "", "img": None}
+
+            def raise_win():
+                h = app._last_login_hwnd
+                if u.IsIconic(h):
+                    u.ShowWindow(h, 9)
+                u.SetForegroundWindow(h)
+                time.sleep(0.2)
+
+            def at(p):
+                c = app._hunt_client()
+                if not c or c[2] < 300:
+                    return None
+                g = area.get(c[2:]) or (0, 0, c[2], c[3])
+                k = g[2] / 1020.0
+                return int(c[0] + g[0] + p[0] * k), int(c[1] + g[1] + p[1] * k)
+
+            def grab(sc):
+                c = app._hunt_client()
+                if not c or c[2] < 300:
+                    return None
+                im = np.array(sc.grab({"left": c[0], "top": c[1], "width": c[2], "height": c[3]}))[..., :3].copy()
+                if c[2:] not in area:
+                    g = eye.locate(im) or (0, 0, c[2], c[3])
+                    area[c[2:]] = g
+                x, y, w, h = area[c[2:]]
+                return im[y:y + h, x:x + w].copy()
+
+            class IO:
+                def click(self, p):
+                    if app.stop_flag.is_set():
+                        return False
+                    q = at(p)
+                    if not q:
+                        return False
+                    raise_win()
+                    app._click(q[0], q[1], 1)
+                    return True
+
+                def scroll(self, p, n):
+                    q = at(p)
+                    if q:
+                        app.ms.position = q
+                        time.sleep(0.1)
+                        app.ms.scroll(0, n)
+
+                def drag(self, a, b):
+                    qa, qb = at(a), at(b)
+                    if not qa or not qb:
+                        return
+                    raise_win()
+                    app.ms.position = qa
+                    time.sleep(0.15)
+                    app.ms.press(mouse.Button.left)
+                    for i in range(1, 9):
+                        app.ms.position = (qa[0], int(qa[1] + (qb[1] - qa[1]) * i / 8))
+                        time.sleep(0.05)
+                    time.sleep(0.25)
+                    app.ms.release(mouse.Button.left)
+
+                def walk(self, d, sec):
+                    """조이스틱을 d 방향으로 sec초 끌기"""
+                    c = at(P_JOY)
+                    if not c:
+                        return
+                    c2 = app._hunt_client()
+                    r = int(45 * (c2[2] / 1388.0)) if c2 else 45
+                    n = (d[0] ** 2 + d[1] ** 2) ** 0.5 or 1
+                    tx, ty = int(c[0] + d[0] / n * r), int(c[1] + d[1] / n * r)
+                    raise_win()
+                    app.ms.position = c
+                    time.sleep(0.1)
+                    app.ms.press(mouse.Button.left)
+                    time.sleep(0.15)
+                    app.ms.position = ((c[0] + tx) // 2, (c[1] + ty) // 2)
+                    time.sleep(0.05)
+                    app.ms.position = (tx, ty)
+                    end = time.time() + sec
+                    while time.time() < end and not app.stop_flag.is_set():
+                        time.sleep(0.05)
+                    app.ms.release(mouse.Button.left)
+
+                def key5(self):
+                    return False
+
+                def log(self, m):
+                    log(m)
+
+                def status(self, m):
+                    if m != last["st"]:
+                        last["st"] = m
+                        app.ui(lambda: app.set_status(m, "#55efc4"))
+
+                def shot(self, name):
+                    try:
+                        d = os.path.join(BASE_DIR, "막힘기록")
+                        os.makedirs(d, exist_ok=True)
+                        old = sorted(f for f in os.listdir(d) if f.startswith("탑_"))
+                        for f in old[:-49]:
+                            os.remove(os.path.join(d, f))
+                        imwrite(os.path.join(d, time.strftime("탑_%m%d_%H%M%S_") + name + ".png"), last["img"])
+                    except Exception:
+                        pass
+
+            io = IO()
+            rv = TowerRevive(eye, io)
+            rv.stage = "recover"
+            log("🗼 지배의 탑 사냥 시작: 악몽 창 (F8 누를 때까지)")
+            with mss.mss() as sc:
+                while not self.stop_flag.is_set():
+                    if not self._hunt_alive() or self._hunt_title_hwnd() is None:
+                        self._last_login_hwnd = self._hunt_title_hwnd()
+                        if not self._hunt_alive():
+                            log("🔌 악몽 창이 없음 → 서버 확인 → 본케 접속")
+                            if not self._tower_login(acc, log):
+                                if not self._wait(60):
+                                    break
+                                continue
+                            rv = TowerRevive(eye, io)
+                            area.clear()
+                    try:
+                        dc = self._disconnect_seen()
+                    except Exception:
+                        dc = False
+                    if dc:
+                        log("🔌 '접속이 끊겼습니다' → 악몽 창 끄고 다시 접속")
+                        self._hunt_close()
+                        self._dismiss_error_popups()
+                        continue
+                    img = grab(sc)
+                    if img is not None:
+                        last["img"] = img
+                        rv.tick(img)
+                    if not self._wait(0.8):
+                        break
+            log(f"■ 지배의 탑 사냥 멈춤 (죽음 {rv.death_total}번, 복구 다이아 {rv.dia}개)")
+        except Exception as e:
+            log(f"⚠ 지배의 탑 오류: {e}"[:300])
+        finally:
+            self.running = False
+            self._hunting = self._reviving = False
+            self.ui(lambda: self.set_status("정지됨", "#dfe6e9"))
 
     def _hunt_title_hwnd(self):
         """제목에 '악몽'이 들어간 리니지M 창 (본케가 이미 게임 안에 있을 때)"""
