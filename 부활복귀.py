@@ -502,6 +502,14 @@ class TowerEye(Eye):
         self.map_arrow = rd("탑_화살표.png", cv2.IMREAD_GRAYSCALE)
         self.map_title = rd("탑_지도제목.png", cv2.IMREAD_GRAYSCALE)
 
+    def map_dbg(self, f):
+        """map_pos 가 못 찾을 때 이유 (지도제목 · 지도 맞춤 · 화살표 점수)"""
+        n = cv2.cvtColor(cv2.resize(f, (1388, 781), interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2GRAY)
+        a = float(cv2.minMaxLoc(cv2.matchTemplate(n[10:90, 1050:1300], self.map_title, cv2.TM_CCOEFF_NORMED))[1])
+        b = float(cv2.minMaxLoc(cv2.matchTemplate(self.map_ref, n[250:650, 200:1100], cv2.TM_CCOEFF_NORMED))[1])
+        c = float(cv2.minMaxLoc(cv2.matchTemplate(n[150:700, :], self.map_arrow, cv2.TM_CCOEFF_NORMED))[1])
+        return f"지도제목 {a:.2f} · 지도맞춤 {b:.2f} · 화살표 {c:.2f}"
+
     def map_pos(self, f):
         """지도 화면(f) → 기준 지도에서 내 위치 (x, y) · 지도 화면이 아니거나 못 찾으면 None
         지도는 내 위치에 따라 움직이므로: 지도 가운데 부분을 기준 지도에서 찾아 어긋난 만큼 더함"""
@@ -685,6 +693,9 @@ class TowerRevive(Revive):
         self.io.click(P_MAPX)
         time.sleep(0.7)
         if pos is None:
+            if img is not None:
+                self.io.log("   (지도 위치 못 찾음: " + self.e.map_dbg(Eye.norm(img)) + ")")
+                self.io.shot_img("지도못찾음", img)
             self.walk_fail = getattr(self, "walk_fail", 0) + 1
             if self.walk_fail >= 5:
                 self.io.log("⚠ 지도에서 내 위치를 못 찾음 → 그 자리에서 AUTO")
@@ -711,5 +722,6 @@ class TowerRevive(Revive):
             dx, dy = -dy * sgn, dx * sgn
         else:
             self.stuck_n = 0
+        self.io.log(f"   🚶 내 위치 {pos} → 경유점 {i + 1}/{len(wp)} {wp[i]}" + (" (막힘 → 옆으로)" if self.stuck_n else ""))
         self.io.walk((dx, dy), 1.2)
 
