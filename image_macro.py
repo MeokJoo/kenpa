@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "142.2"
+APP_VERSION = "143"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -1046,6 +1046,87 @@ def find_best_for_window(tpl, threshold, rect, pt, strict=False):
     return c
 
 
+# ===================== 강화 매크로 (본케 '악몽' 창): 상자 열기 → 화룡의 수정 다중 강화 0→+5 → 반복 =====================
+ENH_REF_H = 781          # 강_*.png 를 딴 게임 화면 세로 (창 크기가 달라도 이 비율로 맞춤)
+_ENH_TPL = {}
+
+
+def enh_tpl(name):
+    """강_*.png (회색) — 사용자가 지정한 상자(강화상자.png, 이 PC에만 있음)가 있으면 그걸 씀"""
+    if name not in _ENH_TPL:
+        p = os.path.join(BASE_DIR, "강화상자.png") if name == "강_상자.png" else ""
+        if not (p and os.path.exists(p)):
+            p = os.path.join(IMG_DIR, name)
+        _ENH_TPL[name] = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_GRAYSCALE)
+    return _ENH_TPL[name]
+
+
+def enh_match(gray, name, k, area=None, many=False, thr=0.8):
+    """gray(게임 화면 회색) 에서 그림 찾기. area=(x0,y0,x1,y1) gray 안 좌표.
+    → (x, y, 점수) 가운데 좌표 / many=True 면 thr 넘는 것 전부"""
+    t = enh_tpl(name)
+    t = cv2.resize(t, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR)
+    ox = oy = 0
+    if area:
+        x0, y0 = max(0, int(area[0])), max(0, int(area[1]))
+        x1, y1 = min(gray.shape[1], int(area[2])), min(gray.shape[0], int(area[3]))
+        gray, ox, oy = gray[y0:y1, x0:x1], x0, y0
+    th, tw = t.shape[:2]
+    if gray.shape[0] < th or gray.shape[1] < tw:
+        return [] if many else (None, None, 0.0)
+    res = cv2.matchTemplate(gray, t, cv2.TM_CCOEFF_NORMED)
+    if not many:
+        _, v, _, p = cv2.minMaxLoc(res)
+        return ox + p[0] + tw // 2, oy + p[1] + th // 2, float(v)
+    out = []
+    for _ in range(400):
+        _, v, _, p = cv2.minMaxLoc(res)
+        if v < thr:
+            break
+        out.append((ox + p[0] + tw // 2, oy + p[1] + th // 2, float(v)))
+        res[max(0, p[1] - th // 2):p[1] + th // 2 + 1, max(0, p[0] - tw // 2):p[0] + tw // 2 + 1] = -1
+    return out
+
+
+def enh_read_count(bgr, k):
+    """소지품 '129/300' 부분(bgr) → 129 (못 읽으면 None). 숫자 모양은 강_숫자.png (0~9, 4는 없음 → 안 맞는 글자 = 4)"""
+    try:
+        g = bgr.max(axis=2).astype(np.float32)
+        m = (g > 140).astype(np.uint8)
+        _n, _l, st, _c = cv2.connectedComponentsWithStats(m)
+        cs = [s for s in st[1:] if s[3] >= 8 and s[4] >= 6]
+        if not cs:
+            return None
+        hm = max(s[3] for s in cs)
+        cs = sorted([s for s in cs if s[3] >= hm * 0.6], key=lambda s: s[0])
+        sl = [i for i, s in enumerate(cs) if s[3] >= hm - max(1, round(hm * 0.06))]   # '/' 는 숫자보다 키가 큼
+        if not sl or sl[0] == 0:
+            return None
+        wd = sorted(s[2] for s in cs if s[3] < hm * 0.95)
+        wmed = wd[len(wd) // 2] if wd else 8
+        strip = enh_tpl("강_숫자.png").astype(np.float32)
+        bank = []
+        for d in range(10):
+            gl = strip[1:17, d * 10 + 1:d * 10 + 9]
+            if gl.max() > 50:
+                gl = gl - gl.mean()
+                bank.append((d, gl / (np.linalg.norm(gl) + 1e-6)))
+        out = ""
+        for s in cs[:sl[0]]:
+            if s[2] <= wmed * 0.66:
+                out += "1"
+                continue
+            gl = cv2.resize(g[s[1]:s[1] + s[3], s[0]:s[0] + s[2]], (8, 16), interpolation=cv2.INTER_AREA)
+            gl = gl - gl.mean()
+            gl = gl / (np.linalg.norm(gl) + 1e-6)
+            d, v = max(((d, float((b * gl).sum())) for d, b in bank), key=lambda x: x[1])
+            out += str(d) if v >= 0.6 else "4"
+        n = int(out)
+        return n if 0 <= n <= 300 else None
+    except Exception:
+        return None
+
+
 def find_near(tpl, threshold, cx, cy, radius):
     """녹화 위치(cx, cy = 이미지 중심 예상 위치) 주변 ±radius 안에서만 찾기.
     (x, y, 점수) — 못 찾으면 x, y = None"""
@@ -1382,6 +1463,8 @@ class ImageMacroApp:
         ttk.Button(sf3, text="🏦 통장 계정", command=self._ask_recv_account).pack(side="left", padx=2)
         ttk.Button(sf3, text="🗡 본케 계정", command=self._ask_hunt_account).pack(side="left", padx=2)
         ttk.Button(sf3, text="🗡 본케 사냥", command=self.start_hunt).pack(side="left", padx=2)
+        ttk.Button(sf3, text="⚒ 강화 상자", command=self._ask_enh_box).pack(side="left", padx=2)
+        ttk.Button(sf3, text="⚒ 강화", command=self.start_enhance).pack(side="left", padx=2)
         ttk.Button(sf3, text="💀 부활 복귀", command=self.start_revive).pack(side="left", padx=2)
         ttk.Button(sf3, text="🧪 복구 시험", command=self._recover_test).pack(side="left", padx=2)
         try:
@@ -6925,6 +7008,364 @@ class ImageMacroApp:
             time.sleep(1.5)
         log("⚠ AUTO를 5번 눌렀는데 주황색이 안 됨")
         return False
+
+    # ===================== 강화 매크로 =====================
+    # 좌표는 강_*.png 를 딴 게임 화면(세로 781) 기준. 버튼은 그림으로 찾고, 그림 옆 버튼은 '찾은 그림 + 거리×배율'로 누름
+    ENH_KEYS = {"7": (567, 218), "8": (651, 218), "9": (736, 218), "del": (820, 218),
+                "4": (567, 310), "5": (651, 310), "6": (736, 310), "MAX": (820, 310),
+                "1": (567, 403), "2": (651, 403), "3": (736, 403), "0": (820, 403), "ok": (787, 602)}
+
+    def start_enhance(self):
+        if self.running:
+            self.set_status("다른 작업이 돌고 있어요 → 정지(F8) 후 다시", "#ff7675")
+            return
+        self.stop_flag.clear()
+        self.running = True
+        self._hunting = True          # 업데이트·서버 감시가 게임 창을 끄지 않게
+        self.set_status("⚒ 강화 매크로 시작 (F8 정지)", "#55efc4")
+        threading.Thread(target=self._enh_run, daemon=True).start()
+
+    def _enh_setup(self):
+        h = self._hunt_title_hwnd()
+        if not h:
+            return False
+        self._last_login_hwnd = h
+        self._enh_k = getattr(self, "_enh_k", None)
+        return True
+
+    def _enh_shot(self):
+        """본케 게임 화면 → (bgr, 회색, 왼쪽위 x, y)"""
+        c = self._hunt_client()
+        if not c:
+            return None
+        with mss.mss() as sc:
+            im = np.array(sc.grab({"left": c[0], "top": c[1], "width": c[2], "height": c[3]}))[:, :, :3]
+        return im, cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), c[0], c[1]
+
+    def _enh_find(self, name, thr=0.8, area=None, anchor=None, shot=None, scale=1.0):
+        """그림 찾기 → 화면 좌표 (x, y) 또는 None.
+        area: anchor(화면 좌표, 기준 그림 자리) 기준 (dx0, dy0, dx1, dy1) — 기준 화면 크기로 적음"""
+        s = shot or self._enh_shot()
+        if not s:
+            return None
+        im, g, ox, oy = s
+        k = self._enh_k
+        ar = None
+        if area and anchor and k:
+            ar = (anchor[0] - ox + area[0] * k, anchor[1] - oy + area[1] * k,
+                  anchor[0] - ox + area[2] * k, anchor[1] - oy + area[3] * k)
+        if k:
+            best = max((enh_match(g, name, k * f * scale, ar) + (k * f,) for f in (1.0, 0.98, 1.02)), key=lambda r: r[2])
+        else:      # 처음 한 번: 배율 찾기 → 찾았으면 그 배율로 다시
+            if self._enh_calib(g):
+                return self._enh_find(name, thr, area, anchor, s, scale)
+            return None
+        if best[0] is None or best[2] < thr:
+            return None
+        return ox + best[0], oy + best[1]
+
+    def _enh_calib(self, g):
+        """화면 배율 찾기: 큰 그림부터 넓게 → 잘게 (숫자 읽기에 정확한 배율이 필요)"""
+        k0 = g.shape[0] / float(ENH_REF_H)
+        for n in ("강_소지품표시.png", "강_단계선택.png", "강_다중탭.png", "강_모두확인.png", "강_보상제목.png", "강_소지품X.png", "강_가방.png"):
+            best = max((enh_match(g, n, k0 * f) + (k0 * f,) for f in np.arange(0.70, 1.31, 0.03)), key=lambda r: r[2])
+            if best[2] < 0.8:
+                continue
+            best = max((enh_match(g, n, best[3] * f) + (best[3] * f,) for f in np.arange(0.97, 1.031, 0.004)),
+                       key=lambda r: r[2])
+            self._enh_k = best[3]
+            return True
+        return False
+
+    def _enh_wait(self, name, sec, thr=0.8, area=None, anchor=None):
+        end = time.perf_counter() + sec
+        while not self.stop_flag.is_set():
+            p = self._enh_find(name, thr, area, anchor)
+            if p or time.perf_counter() > end:
+                return p
+            time.sleep(0.25)
+        return None
+
+    def _enh_at(self, anchor, ref_anchor, ref_pt):
+        """찾은 그림 자리(anchor) + (기준 화면에서 버튼까지 거리) × 배율"""
+        k = self._enh_k or 1.0
+        return int(anchor[0] + (ref_pt[0] - ref_anchor[0]) * k), int(anchor[1] + (ref_pt[1] - ref_anchor[1]) * k)
+
+    def _enh_click(self, p, n=1, gap=0.35):
+        self._hunt_front()
+        self._click(p[0], p[1], n)
+        return self._wait(gap)
+
+    def _enh_hold(self, p, sec=1.3):
+        self._hunt_front()
+        self.ms.position = (p[0], p[1])
+        time.sleep(0.1)
+        self.ms.press(mouse.Button.left)
+        time.sleep(sec)
+        self.ms.release(mouse.Button.left)
+
+    def _enh_px(self, p):
+        """화면 한 점 색 (b, g, r) — 3×3 평균"""
+        with mss.mss() as sc:
+            im = np.array(sc.grab({"left": int(p[0]) - 1, "top": int(p[1]) - 1, "width": 3, "height": 3}))[:, :, :3]
+        b, g, r = im.reshape(-1, 3).mean(axis=0)
+        return b, g, r
+
+    # --- 소지품 ---
+    INV_X = (1333, 124)          # 소지품 창 X (기준 화면) — 강화창·정보창 X 도 같은 자리
+    INV_GRID = (-703, 36, 17, 411)       # X 기준 소지품 칸 범위
+    INV_BTN = (1149, 42)         # 화면 위쪽 소지품(가방 %) 버튼
+
+    def _enh_inv_open(self, log):
+        """소지품이 열려 있으면 X 자리, 아니면 가방 버튼 눌러 열기"""
+        for i in range(4):
+            x = self._enh_find("강_소지품X.png", 0.8)
+            if x and self._enh_find("강_소지품표시.png", 0.8, (-460, -24, -340, 24), x):     # 검색창 '초기화' = 소지품 창
+                return x
+            if x:          # 다른 창(강화창 등)이 열려 있음 → 닫기
+                self._enh_click(x, 1, 0.8)
+                continue
+            c = self._hunt_client()
+            if not c:
+                return None
+            k = self._enh_k or c[3] / float(ENH_REF_H)
+            bag = self._enh_find("강_가방.png", 0.7)
+            self._enh_click(bag or (int(c[0] + self.INV_BTN[0] * k), int(c[1] + self.INV_BTN[1] * k)), 1, 1.2)
+        log("⚠ 소지품 창을 못 열었어요")
+        return None
+
+    def _enh_count(self, x):
+        k = self._enh_k or 1.0
+        with mss.mss() as sc:
+            im = np.array(sc.grab({"left": int(x[0] - 100 * k), "top": int(x[1] + 414 * k),
+                                   "width": int(122 * k), "height": int(30 * k)}))[:, :, :3]
+        return enh_read_count(im, k)
+
+    def _enh_open_boxes(self, log):
+        """상자 더블클릭 → 직접입력 → (300 − 지금 칸) 입력 → 확인 → 모두 확인 → 다 들어오면 취소.
+        → True 성공 / 'stop' 멈춰야 함 / False 다시"""
+        x = self._enh_inv_open(log)
+        if not x:
+            return False
+        n = self._enh_count(x)
+        if n is None:
+            time.sleep(0.5)
+            n = self._enh_count(x)
+        if n is None:
+            log("⚠ 소지품 칸 수(○○○/300)를 못 읽었어요 → 다시")
+            return False
+        free = 300 - n
+        log(f"🎒 소지품 {n}/300 → 상자 {free}개 열기")
+        if free <= 0:
+            log("⛔ 소지품이 꽉 찼어요 (5강 화룡의 수정 정리 필요) → 멈춤")
+            return "stop"
+        b = self._enh_find("강_상자.png", 0.8, self.INV_GRID, x)
+        if not b:      # 맨 위로 올려서 한 번 더
+            self._hunt_front()
+            self.ms.position = (int(x[0] - 340 * (self._enh_k or 1)), int(x[1] + 220 * (self._enh_k or 1)))
+            for _ in range(6):
+                self.ms.scroll(0, 3)
+                time.sleep(0.15)
+            time.sleep(0.6)
+            b = self._enh_find("강_상자.png", 0.8, self.INV_GRID, x)
+        if not b:
+            log("⛔ 소지품에 상자가 없어요 → 멈춤")
+            return "stop"
+        self._enh_click(b, 1, 0.35)          # 더블클릭 (너무 빠르면 씹혀서 0.35초 간격)
+        self._enh_click(b, 1, 0.3)
+        t = self._enh_wait("강_보상제목.png", 5, 0.8)
+        if not t:
+            log("⚠ 상자를 눌렀는데 보상 창이 안 떠요 → 다시")
+            return False
+        d = self._enh_find("강_직접입력.png", 0.8)
+        if not d:
+            log("⚠ 직접입력 버튼을 못 찾음 → 다시")
+            return False
+        self._enh_click(d, 1, 0.5)
+        mx = self._enh_wait("강_숫자판MAX.png", 4, 0.8)
+        if not mx:
+            log("⚠ 숫자판이 안 떠요 → 다시")
+            return False
+        ref = self.ENH_KEYS["MAX"]
+        for _ in range(6):
+            self._enh_click(self._enh_at(mx, ref, self.ENH_KEYS["del"]), 1, 0.08)
+        for ch in str(free):
+            self._enh_click(self._enh_at(mx, ref, self.ENH_KEYS[ch]), 1, 0.12)
+        self._enh_click(self._enh_at(mx, ref, self.ENH_KEYS["ok"]), 1, 0.6)
+        a = self._enh_wait("강_모두확인.png", 4, 0.75)
+        if not a:
+            log("⚠ 모두 확인 버튼을 못 찾음 → 다시")
+            return False
+        log(f"▶ {free} 입력 → 모두 확인")
+        self._enh_click(a, 1, 2.0)
+        end = time.perf_counter() + 180      # 렉 + 보상 연출 끝날 때까지: 보상 창 + 모두 확인 다시 파란색
+        while not self.stop_flag.is_set():
+            if self._enh_find("강_보상제목.png", 0.8):
+                bb, gg, rr = self._enh_px(self._enh_at(a, (773, 596), (715, 606)))      # 버튼 왼쪽 바탕: 파랑 = 다시 눌러짐
+                if bb > rr + 30 and bb > 55:
+                    break
+            if time.perf_counter() > end:
+                log("⚠ 3분이 지나도 상자 열기가 안 끝남 → 그래도 계속")
+                break
+            time.sleep(0.5)
+        self._enh_click(self._enh_at(a, (773, 596), (593, 596)), 1, 1.0)      # 취소
+        return True
+
+    def _enh_go_multi(self, log):
+        """화룡의 수정 꾹 → 강화 → 다중 강화 탭 → 강화 단계 선택 자리"""
+        x = self._enh_inv_open(log)
+        if not x:
+            return None
+        g = self._enh_find("강_수정.png", 0.85, self.INV_GRID, x)
+        if not g:
+            log("⚠ 소지품에서 화룡의 수정을 못 찾음")
+            return None
+        for _ in range(2):
+            self._enh_hold(g, 1.3)
+            e = self._enh_wait("강_정보강화.png", 3, 0.8)
+            if e:
+                break
+        else:
+            log("⚠ 화룡의 수정을 꾹 눌렀는데 강화 버튼이 안 보여요")
+            return None
+        self._enh_click(e, 1, 1.2)
+        m = self._enh_wait("강_다중탭.png", 5, 0.75)
+        if m:
+            self._enh_click(m, 1, 1.0)
+        s = self._enh_wait("강_단계선택.png", 5, 0.8)
+        if not s:
+            log("⚠ 다중 강화 화면(강화 단계 선택)이 안 보여요")
+        return s
+
+    def _enh_list_has(self, s):
+        """다중 강화 왼쪽 목록에 화룡의 수정이 있는지 (s = 강화 단계 선택 자리)"""
+        return bool(self._enh_find("강_수정.png", 0.8, (-624, -312, -124, -142), s, scale=0.8))   # 목록 칸은 소지품보다 작음
+
+    def _enh_one_batch(self, log, s):
+        """0 체크 → 확인 → +5 → 강화 시작 → 확인 → 끝날 때까지.
+        → True 한 번 강화함 / 'empty' 0강 없음 / 'stop' 주문서 없음 / False 다시"""
+        self._enh_click(s, 1, 0.8)
+        b = self._enh_wait("강_일괄선택.png", 4, 0.8)
+        if not b:
+            log("⚠ 일괄 선택 창이 안 떠요")
+            return False
+        self._enh_click(self._enh_at(b, (1035, 126), (1015, 260)), 1, 0.4)       # 0 체크
+        self._enh_click(self._enh_at(b, (1035, 126), (1165, 607)), 1, 1.0)       # 확인
+        if not self._enh_list_has(s):
+            time.sleep(0.6)
+            if not self._enh_list_has(s):
+                return "empty"
+        self._enh_click(self._enh_at(s, (1074, 607), (672, 487)), 1, 0.6)        # +5
+        st = self._enh_at(s, (1074, 607), (697, 606))                            # 강화 시작
+        bb, gg, rr = self._enh_px(self._enh_at(s, (1074, 607), (590, 599)))      # 버튼 왼쪽 바탕: 빨강 = 켜짐
+        if not (rr > 100 and rr > gg + 60):
+            log("⛔ +5를 눌러도 '강화 시작'이 켜지지 않아요 (주문서 없음?) → 멈춤")
+            return "stop"
+        log("▶ 0강 전부 → +5 강화 시작")
+        self._enh_click(st, 1, 0.8)
+        c = self._enh_wait("강_진행확인.png", 5, 0.75)
+        if c:
+            self._enh_click(self._enh_at(c, (695, 516), (815, 641)), 1, 1.5)     # 확인
+        end = time.perf_counter() + 1200
+        empty = 0
+        while not self.stop_flag.is_set() and time.perf_counter() < end:
+            c = self._enh_find("강_진행확인.png", 0.75)
+            if c:
+                self._enh_click(self._enh_at(c, (695, 516), (815, 641)), 1, 1.0)
+                continue
+            s2 = self._enh_find("강_단계선택.png", 0.8)
+            if s2 and not self._enh_list_has(s2):
+                empty += 1
+                if empty >= 3:
+                    log("✅ 강화 끝 (목록 비었음)")
+                    return True
+            else:
+                empty = 0
+            time.sleep(1.0)
+        return True
+
+    def _enh_run(self):
+        log = self._srv_log
+        try:
+            if not self._enh_setup():
+                log("⚠ '악몽' 게임 창을 못 찾았어요 (본케 창을 켜 두고 다시)")
+                return
+            log("⚒ 강화 매크로 시작: 상자 열기(300칸까지) → 화룡의 수정 0→+5 다중 강화 → 반복 (F8 정지)")
+            fails = 0
+            while not self.stop_flag.is_set():
+                if fails >= 6:
+                    log("⛔ 6번 연속 진행 못 함 → 멈춤 (화면 확인 필요)")
+                    return
+                r = self._enh_open_boxes(log)
+                if r == "stop":
+                    return
+                if not r:
+                    fails += 1
+                    self._enh_escape()
+                    continue
+                s = self._enh_go_multi(log)
+                if not s:
+                    fails += 1
+                    self._enh_escape()
+                    continue
+                fails = 0
+                while not self.stop_flag.is_set():
+                    r = self._enh_one_batch(log, s)
+                    if r == "stop":
+                        return
+                    if r == "empty":
+                        log("↺ 0강 없음 → 창 닫고 상자 다시 열기")
+                        break
+                    if not r:
+                        fails += 1
+                        break
+                    s = self._enh_find("강_단계선택.png", 0.8) or s
+                self._enh_escape()
+        except Exception as e:
+            log(f"⚠ 강화 매크로 오류: {e}"[:200])
+        finally:
+            self.running = False
+            self._hunting = False
+            self.ui(lambda: self.set_status("정지됨", "#dfe6e9"))
+
+    def _enh_escape(self):
+        """열려 있는 창(강화창·소지품·정보창) X 눌러 다 닫기"""
+        for _ in range(4):
+            if self.stop_flag.is_set():
+                return
+            x = self._enh_find("강_소지품X.png", 0.8)
+            if not x:
+                return
+            self._enh_click(x, 1, 0.8)
+
+    def _ask_enh_box(self):
+        """기준 상자 지정: 소지품 연 상태에서 3초 안에 상자 위에 마우스 → 그 그림 저장(강화상자.png, 이 PC에만)"""
+        if not self._enh_setup():
+            messagebox.showinfo("강화 상자", "'악몽' 게임 창을 못 찾았어요.", parent=self.root)
+            return
+        if not messagebox.askokcancel("강화 상자", "본케 창에서 소지품을 열어 두고 [확인]을 누른 뒤\n"
+                                      "3초 안에 기준 상자 위에 마우스를 올려 두세요.", parent=self.root):
+            return
+        self.root.after(3000, self._enh_box_grab)
+
+    def _enh_box_grab(self):
+        try:
+            x, y = self.ms.position
+            s = self._enh_shot()
+            k = self._enh_k
+            if not k:
+                if self._enh_find("강_소지품X.png", 0.75, shot=s):
+                    k = self._enh_k
+            k = k or s[1].shape[0] / float(ENH_REF_H)
+            im, g, ox, oy = s
+            cx, cy = x - ox, y - oy
+            crop = im[int(cy - 33 * k):int(cy + 13 * k), int(cx - 32 * k):int(cx + 32 * k)]
+            crop = cv2.resize(crop, (64, 46), interpolation=cv2.INTER_AREA)
+            cv2.imencode(".png", crop)[1].tofile(os.path.join(BASE_DIR, "강화상자.png"))
+            _ENH_TPL.pop("강_상자.png", None)
+            messagebox.showinfo("강화 상자", "기준 상자를 저장했어요. [⚒ 강화]를 누르면 시작합니다.", parent=self.root)
+        except Exception as e:
+            messagebox.showerror("강화 상자", f"저장 실패: {e}", parent=self.root)
 
     # ===================== 부활 복귀: 죽음 → 재시작 → 경험치 복구 → 중앙 광장 → AUTO (판단은 부활복귀.py) =====================
     REVIVE_NAME = "Hcsnefs"          # 이 캐릭터 창만 지킴 (창 제목이 다 '리니지M'이라 화면 속 얼굴·이름으로 찾음)
