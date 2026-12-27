@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "143.2"
+APP_VERSION = "143.3"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7315,7 +7315,12 @@ class ImageMacroApp:
             s = self._enh_wait("강_단계선택.png", 2.5, 0.8)
             if s:
                 break
-            log(f"↺ 다중 강화 탭이 안 눌림 → 다시 ({i + 1})")
+            # 왼쪽은 다중 강화로 바뀌었는데 오른쪽이 '주문서'에 머물러 있으면 → 오른쪽 '장비' 탭 누름
+            self._enh_click(self._enh_at(m, (826, 125), (1065, 125)), 1, 0.3)
+            s = self._enh_wait("강_단계선택.png", 2.5, 0.8)
+            if s:
+                break
+            log(f"↺ 다중 강화 화면(장비 목록)이 안 뜸 → 다시 ({i + 1})")
         if not s:
             log("⚠ 다중 강화 화면(강화 단계 선택)이 안 보여요")
         return s
