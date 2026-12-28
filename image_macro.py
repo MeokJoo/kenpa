@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "148"
+APP_VERSION = "148.1"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7577,6 +7577,9 @@ class ImageMacroApp:
             log("⚠ 소지품 칸 수(○○○/300)를 못 읽었어요 → 다시")
             return False
         free = 300 - n
+        if n > 220 and not getattr(self, "_enh_no5", False):   # 칸이 많이 찼으면 +5 → +6 먼저 (터진 건 없어져서 칸이 빔)
+            log(f"🎒 소지품 {n}/300 (220 넘음) → 제작 전에 +5 축복받은 → +6 강화부터")
+            return "six"
         if free < 1:      # 칸이 없으면 제작은 건너뛰고 있는 +3부터 강화
             log("🎒 소지품 300/300 → 제작 건너뛰고 강화부터")
             return True
@@ -7830,22 +7833,34 @@ class ImageMacroApp:
         """다중 강화 왼쪽 목록에 화룡의 수정이 있는지 (s = 강화 단계 선택 자리)"""
         return bool(self._enh_find("강_수정.png", 0.8, (-624, -312, -124, -142), s, scale=0.8))   # 목록 칸은 소지품보다 작음
 
-    def _enh_one_batch(self, log, s):
-        """+3 체크 → 확인 → +5 → 강화 시작 → 확인 → 끝날 때까지.
-        → True 한 번 강화함 / 'empty' +3 없음 / 'stop' 주문서 없음 / False 다시"""
+    # 일괄 선택 창 체크칸 자리 (기준 화면, 창 제목 '일괄 선택' = (1035, 126)): 0·+2·+4·+6·+8 왼쪽 / +1·+3·+5·+7·+9 오른쪽
+    @staticmethod
+    def _enh_lv_box(lv):
+        return (1015 if lv % 2 == 0 else 1215, 260 + 67 * (lv // 2))
+
+    def _enh_one_batch(self, log, s, lv=3, to=5):
+        """+lv 만 체크 → 확인 → +to → 강화 시작 → 확인 → 끝날 때까지. (기본: +3 → +5)
+        → True 한 번 강화함 / 'empty' 강화할 게 없음 / 'stop' 주문서 없음 / False 다시"""
         self._enh_click(s, 1, 0.8)
         b = self._enh_wait("강_일괄선택.png", 4, 0.8)
         if not b:
             log("⚠ 일괄 선택 창이 안 떠요")
             return False
-        # +3 체크: 이미 체크돼 있으면 또 누르면 풀림 → 체크(주황 표시) 안 돼 있을 때만 누름
-        for _ in range(3):
-            if self._enh_checked(b):
-                break
-            self._enh_click(self._enh_at(b, (1035, 126), (1215, 327)), 1, 0.4)
+        # 원하는 단계(+lv)만 체크: 체크칸은 누를 때마다 켜짐/꺼짐 → 주황 체크를 보고 다를 때만 누름
+        # (+5→+6 강화 뒤엔 +5가 체크된 채로 남아 있을 수 있어서, 다른 단계 체크는 풀어 둠)
+        if self._enh_checked(b, (1015, 193)):                                     # '전체' 체크돼 있으면 풀기
+            self._enh_click(self._enh_at(b, (1035, 126), (1015, 193)), 1, 0.5)
+        for L in range(10):
+            want = (L == lv)
+            pt = self._enh_lv_box(L)
+            for _ in range(3):
+                if self._enh_checked(b, pt) == want:
+                    break
+                self._enh_click(self._enh_at(b, (1035, 126), pt), 1, 0.4)
         self._enh_click(self._enh_at(b, (1035, 126), (1165, 607)), 1, 1.0)       # 확인
-        p5 = self._enh_find("강_플5.png", 0.95, (-630, -145, -120, -95), s)        # +5 (단계 줄이 바뀌어도 글자로 찾음)
-        self._enh_click(p5 or self._enh_at(s, (1074, 607), (672, 487)), 1, 0.6)
+        tpl, thr, ref_pt = {5: ("강_플5.png", 0.95, (672, 487)), 6: ("강_플6.png", 0.97, (721, 487))}[to]
+        p5 = self._enh_find(tpl, thr, (-630, -145, -120, -95), s)                  # 목표 단계 (단계 줄이 바뀌어도 글자로 찾음)
+        self._enh_click(p5 or self._enh_at(s, (1074, 607), ref_pt), 1, 0.6)
         st = self._enh_at(s, (1074, 607), (697, 606))                            # 강화 시작
         lit = False
         for _ in range(8):       # 버튼 바탕 빨강 = 켜짐 (켜지는 데 조금 걸릴 수 있어 2초까지 봄, 여러 점 중 하나라도)
@@ -7856,9 +7871,9 @@ class ImageMacroApp:
             if lit:
                 break
             time.sleep(0.25)
-        if not lit:      # +3이 없음(다 강화함) 또는 주문서 없음 → 다시 제작해 보고, 제작 직후에도 그러면 멈춤
+        if not lit:      # +lv 가 없음(다 강화함) 또는 주문서 없음 → 다시 제작해 보고, 제작 직후에도 그러면 멈춤
             return "empty"
-        log("▶ +3 전부 → +5 강화 시작")
+        log(f"▶ +{lv} 전부 → +{to} 강화 시작")
         self._enh_click(st, 1, 0.8)
         c = self._enh_wait("강_진행확인.png", 5, 0.75)
         if c:
@@ -7879,10 +7894,10 @@ class ImageMacroApp:
             time.sleep(1.0)
         return True
 
-    def _enh_checked(self, b):
-        """일괄 선택 +3 칸에 주황 체크 표시가 있는지"""
+    def _enh_checked(self, b, pt=(1215, 327)):
+        """일괄 선택 체크칸(기준 화면 자리 pt, 기본 +3)에 주황 체크 표시가 있는지"""
         k = self._enh_k or 1.0
-        p = self._enh_at(b, (1035, 126), (1200, 312))
+        p = self._enh_at(b, (1035, 126), (pt[0] - 15, pt[1] - 15))
         with mss.mss() as sc:
             im = np.array(sc.grab({"left": p[0], "top": p[1], "width": max(4, int(30 * k)), "height": max(4, int(30 * k))}))
         r = im[:, :, :3].reshape(-1, 3).astype(int)
@@ -7895,9 +7910,10 @@ class ImageMacroApp:
             if not self._enh_setup():
                 log("⚠ '악몽' 게임 창을 못 찾았어요 (본케 창을 켜 두고 다시)")
                 return
-            log("⚒ 강화 매크로 시작: 상자로 +3 화룡의 수정 제작(빈칸만큼) → 제작에서 +3 축복받은 으로 → +3→+5 다중 강화 → 반복 (F8 정지)")
+            log("⚒ 강화 매크로 시작: 상자로 +3 화룡의 수정 제작(빈칸만큼) → 제작에서 +3 축복받은 으로 → +3→+5 다중 강화 → 반복, 소지품 220칸 넘으면 +5→+6 (F8 정지)")
             fails = 0
             self._enh_empty_n = 0
+            self._enh_no5 = False
             while not self.stop_flag.is_set():
                 if fails >= 6:
                     log("⛔ 6번 연속 진행 못 함 → 멈춤 (화면 확인 필요)")
@@ -7905,6 +7921,24 @@ class ImageMacroApp:
                 r = self._enh_craft(log)
                 if r == "stop":
                     return
+                if r == "six":
+                    s = self._enh_go_multi(log)
+                    if not s:
+                        fails += 1
+                        self._enh_escape()
+                        continue
+                    r6 = self._enh_one_batch(log, s, 5, 6)
+                    if r6 == "stop":
+                        return
+                    if r6 == "empty":
+                        log("ℹ 강화할 +5가 없음 → +6 강화는 쉬고 평소대로 (+5가 새로 생기면 다시)")
+                        self._enh_no5 = True
+                    elif not r6:
+                        fails += 1
+                    else:
+                        fails = 0
+                    self._enh_escape()
+                    continue
                 if not r:
                     fails += 1
                     self._enh_escape()
@@ -7932,6 +7966,7 @@ class ImageMacroApp:
                         break
                     did = True
                     self._enh_empty_n = 0
+                    self._enh_no5 = False          # +3 → +5 강화를 했으니 +5가 새로 생김 → 220 넘으면 다시 +6
                     if not r:
                         fails += 1
                         break
