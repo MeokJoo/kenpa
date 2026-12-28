@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "148.2"
+APP_VERSION = "148.4"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -1129,6 +1129,36 @@ def enh_read_count(bgr, k):
             out += str(d) if v >= 0.6 else "4"
         n = int(out)
         return n if 0 <= n <= 300 else None
+    except Exception:
+        return None
+
+
+def enh_read_number(bgr):
+    """다중 강화 창 주문서 개수 '6,050' 부분(bgr, 기준 화면 크기) → 6050 (못 읽으면 None). 숫자 모양은 강_숫자.png 와 같은 글꼴"""
+    try:
+        g = bgr.max(axis=2).astype(np.float32)
+        _n, _l, st, _c = cv2.connectedComponentsWithStats((g > 150).astype(np.uint8))
+        cs = sorted([s for s in st[1:] if 12 <= s[3] <= 20 and s[2] >= 2], key=lambda s: s[0])
+        if not cs:
+            return None
+        strip = enh_tpl("강_숫자.png").astype(np.float32)
+        bank = []
+        for d in range(10):
+            gl = strip[1:17, d * 10 + 1:d * 10 + 9]
+            if gl.max() > 50:
+                gl = gl - gl.mean()
+                bank.append((d, gl / (np.linalg.norm(gl) + 1e-6)))
+        out = ""
+        for s in cs:
+            if s[2] <= 4:
+                out += "1"
+                continue
+            gl = cv2.resize(g[s[1]:s[1] + s[3], s[0]:s[0] + s[2]], (8, 16), interpolation=cv2.INTER_AREA)
+            gl = gl - gl.mean()
+            gl = gl / (np.linalg.norm(gl) + 1e-6)
+            d, v = max(((d, float((b * gl).sum())) for d, b in bank), key=lambda x: x[1])
+            out += str(d) if v >= 0.55 else "4"
+        return int(out) if out else None
     except Exception:
         return None
 
@@ -7492,6 +7522,70 @@ class ImageMacroApp:
                 pass
         return n
 
+    def _enh_choice_open(self, log, x):
+        """화룡의 수정 상자가 없을 때: Choice 상자 더블클릭 → 맨 마지막(화룡의 수정 상자) → 직접입력 → 999 → 확인 → 모두 확인.
+        x = 소지품 X 자리. → True 상자 받음 / False 못 함(Choice 상자도 없음 등)"""
+        k = self._enh_k or 1.0
+        c = self._enh_find("강_초이스상자.png", 0.8, self.INV_GRID, x)
+        if not c:      # 소지품 맨 위로 올려서 한 번 더
+            self._hunt_front()
+            self.ms.position = (int(x[0] - 340 * k), int(x[1] + 220 * k))
+            time.sleep(0.2)
+            for _ in range(15):
+                self.ms.scroll(0, 1)
+                time.sleep(0.08)
+            time.sleep(0.8)
+            c = self._enh_find("강_초이스상자.png", 0.8, self.INV_GRID, x)
+        if not c:
+            log("⛔ 화룡의 수정 상자도 Choice 상자도 소지품에 없어요")
+            return False
+        T = (693, 184)       # 기준 화면: '원하는 보상을 선택해 주세요.' 제목 가운데
+        t = None
+        for _ in range(2):
+            self._enh_click(c, 1, 0.35)          # 더블클릭 (너무 빠르면 씹혀서 0.35초 간격)
+            self._enh_click(c, 1, 0.3)
+            t = self._enh_wait("강_초이스제목.png", 5, 0.85)
+            if t:
+                break
+        if not t:
+            log("⚠ Choice 상자를 눌렀는데 고르는 창이 안 떠요")
+            return False
+        self._enh_click(self._enh_at(t, T, (757, 406)), 1, 0.8)                # 맨 마지막 = 화룡의 수정 상자
+        d = self._enh_find("강_직접입력.png", 0.8) or self._enh_at(t, T, (815, 531))
+        self._enh_click(d, 1, 0.6)
+        mx = self._enh_wait("강_숫자판MAX.png", 4, 0.8)
+        if not mx:
+            log("⚠ Choice: 숫자판이 안 떠요")
+            self._enh_click(self._enh_at(t, T, (593, 596)), 1, 0.8)           # 취소
+            return False
+        ref = self.ENH_KEYS["MAX"]
+        for _ in range(6):
+            self._enh_click(self._enh_at(mx, ref, self.ENH_KEYS["del"]), 1, 0.08)
+        for ch in "999":
+            self._enh_click(self._enh_at(mx, ref, self.ENH_KEYS[ch]), 1, 0.12)
+        self._enh_click(self._enh_at(mx, ref, self.ENH_KEYS["ok"]), 1, 0.8)
+        a = self._enh_wait("강_모두확인.png", 4, 0.75)
+        if not a:
+            log("⚠ Choice: 모두 확인 버튼을 못 찾음")
+            self._enh_click(self._enh_at(t, T, (593, 596)), 1, 0.8)
+            return False
+        log("▶ Choice 상자 → 화룡의 수정 상자 999개 → 모두 확인")
+        self._enh_click(a, 1, 2.0)
+        end = time.perf_counter() + 180      # 렉·연출 끝날 때까지: 창이 닫히거나, 창 + 모두 확인 다시 파란색
+        while not self.stop_flag.is_set():
+            if not self._enh_find("강_초이스제목.png", 0.85):
+                break
+            bb, gg, rr = self._enh_px(self._enh_at(t, T, (735, 606)))
+            if bb > rr + 30 and bb > 55:
+                break
+            if time.perf_counter() > end:
+                log("⚠ 3분이 지나도 Choice 상자 열기가 안 끝남 → 그래도 계속")
+                break
+            time.sleep(0.5)
+        if self._enh_find("강_초이스제목.png", 0.85):
+            self._enh_click(self._enh_at(t, T, (593, 596)), 1, 1.0)           # 취소 (창 닫기)
+        return True
+
     def _enh_open_boxes(self, log):
         """상자 더블클릭 → 직접입력 → (300 − 지금 칸) 입력 → 확인 → 모두 확인 → 다 들어오면 취소.
         → True 성공 / 'stop' 멈춰야 함 / False 다시"""
@@ -7519,8 +7613,13 @@ class ImageMacroApp:
                 time.sleep(0.15)
             time.sleep(0.6)
             b = self._enh_find("강_상자.png", 0.8, self.INV_GRID, x)
+        if not b:      # 화룡의 수정 상자가 없으면 Choice 상자에서 999개 받아서 다시
+            if not self._enh_choice_open(log, x):
+                log("⛔ 소지품에 상자가 없어요 → 멈춤")
+                return "stop"
+            b = self._enh_find("강_상자.png", 0.8, self.INV_GRID, x)
         if not b:
-            log("⛔ 소지품에 상자가 없어요 → 멈춤")
+            log("⛔ Choice 상자를 열었는데 화룡의 수정 상자가 안 보여요 → 멈춤")
             return "stop"
         self._enh_click(b, 1, 0.35)          # 더블클릭 (너무 빠르면 씹혀서 0.35초 간격)
         self._enh_click(b, 1, 0.3)
@@ -7594,8 +7693,13 @@ class ImageMacroApp:
                 time.sleep(0.08)
             time.sleep(0.8)
             b = self._enh_find("강_상자.png", 0.8, self.INV_GRID, x)
+        if not b:      # 화룡의 수정 상자가 없으면 Choice 상자에서 999개 받아서 다시
+            if not self._enh_choice_open(log, x):
+                log("⛔ 소지품에 화룡의 수정 상자가 없어요 → 멈춤")
+                return "stop"
+            b = self._enh_find("강_상자.png", 0.8, self.INV_GRID, x)
         if not b:
-            log("⛔ 소지품에 화룡의 수정 상자가 없어요 → 멈춤")
+            log("⛔ Choice 상자를 열었는데 화룡의 수정 상자가 안 보여요 → 멈춤")
             return "stop"
         for _ in range(2):
             self._enh_hold(b, 1.3)
@@ -7904,6 +8008,73 @@ class ImageMacroApp:
         m = (r[:, 2] > 180) & (r[:, 1] > 90) & (r[:, 0] < 90) & (r[:, 2] - r[:, 0] > 110)
         return int(m.sum()) >= 30
 
+    def _enh_scrolls(self, s):
+        """다중 강화 창(단계 선택 자리 s)에서 주문서 개수 읽기 → 숫자 또는 None"""
+        k = self._enh_k or 1.0
+        p = self._enh_at(s, (1074, 607), (655, 250))
+        try:
+            with mss.mss() as sc:
+                im = np.array(sc.grab({"left": p[0], "top": p[1], "width": int(90 * k), "height": int(28 * k)}))[:, :, :3]
+            if abs(k - 1.0) > 0.02:
+                im = cv2.resize(im, (90, 28), interpolation=cv2.INTER_AREA)
+            return enh_read_number(im)
+        except Exception:
+            return None
+
+    def _enh_six(self, log):
+        """+5 → +6 다중 강화 한 번 → 'stop' / True / False / 'empty'"""
+        s = self._enh_go_multi(log)
+        if not s:
+            self._enh_escape()
+            return False
+        r6 = self._enh_one_batch(log, s, 5, 6)
+        if r6 == "empty":
+            log("ℹ 강화할 +5가 없음 → +6 강화는 쉬고 평소대로 (+5가 새로 생기면 다시)")
+            self._enh_no5 = True
+        self._enh_escape()
+        return r6
+
+    def _enh_scroll_round(self, log):
+        """주문서 모으기 한 바퀴: (220칸 넘으면 +5→+6 먼저) → 상자 열기(빈칸만큼) → 0 → +5 → 주문서 개수 읽기.
+        주문서 5000장 이상이면 모으기 끝 → 다시 +3 축복 만들기. → 'stop' / True / False"""
+        x = self._enh_inv_open(log)
+        if not x:
+            return False
+        self._enh_click(self._enh_at(x, self.INV_X, (933, 123)), 1, 0.8)        # 검색 초기화
+        n = self._enh_count(x)
+        if n is not None and n > 220 and not getattr(self, "_enh_no5", False):
+            log(f"🎒 소지품 {n}/300 (220 넘음) → 상자 열기 전에 +5 → +6 강화부터")
+            self._enh_escape()
+            r6 = self._enh_six(log)
+            return "stop" if r6 == "stop" else bool(r6)
+        self._enh_escape()
+        rb = self._enh_open_boxes(log)
+        if rb == "stop" or not rb:
+            return rb
+        self._enh_escape()
+        s0 = self._enh_go_multi(log)
+        if not s0:
+            self._enh_escape()
+            return False
+        r0 = self._enh_one_batch(log, s0, 0, 5)
+        if r0 == "stop":
+            return "stop"
+        if r0 is True:
+            self._enh_no5 = False
+        sc = self._enh_scrolls(self._enh_find("강_단계선택.png", 0.8) or s0)
+        self._enh_escape()
+        if sc is None:
+            log("📜 주문서 개수를 못 읽음 → 모으기 계속")
+        elif sc >= 5000:
+            log(f"📜 주문서 {sc:,}장 (5000 넘음) → 모으기 끝, 다시 +3 축복 만들기로")
+            self._enh_scroll_mode = False
+        else:
+            log(f"📜 주문서 {sc:,}장 → 5000장까지 상자 열기·0→+5 계속")
+        if r0 == "empty" and not (sc and sc > 0):
+            log("⛔ 0 → +5 강화도 안 켜짐 (주문서 0장?) → 멈춤")
+            return "stop"
+        return True
+
     def _enh_run(self):
         log = self._srv_log
         try:
@@ -7915,30 +8086,28 @@ class ImageMacroApp:
             self._enh_empty_n = 0
             self._enh_no5 = False
             self._enh_box_tried = False
+            self._enh_scroll_mode = False
             while not self.stop_flag.is_set():
                 if fails >= 6:
                     log("⛔ 6번 연속 진행 못 함 → 멈춤 (화면 확인 필요)")
                     return
+                if getattr(self, "_enh_scroll_mode", False):      # 주문서 모으는 중 (5000장까지)
+                    rs = self._enh_scroll_round(log)
+                    if rs == "stop":
+                        return
+                    fails = 0 if rs else fails + 1
+                    continue
                 r = self._enh_craft(log)
                 if r == "stop":
                     return
                 if r == "six":
-                    s = self._enh_go_multi(log)
-                    if not s:
-                        fails += 1
-                        self._enh_escape()
-                        continue
-                    r6 = self._enh_one_batch(log, s, 5, 6)
+                    r6 = self._enh_six(log)
                     if r6 == "stop":
                         return
-                    if r6 == "empty":
-                        log("ℹ 강화할 +5가 없음 → +6 강화는 쉬고 평소대로 (+5가 새로 생기면 다시)")
-                        self._enh_no5 = True
-                    elif not r6:
+                    if r6 is False:
                         fails += 1
-                    else:
+                    elif r6 is True:
                         fails = 0
-                    self._enh_escape()
                     continue
                 if not r:
                     fails += 1
@@ -7958,23 +8127,11 @@ class ImageMacroApp:
                         return
                     if r == "empty":
                         if not did and not getattr(self, "_enh_box_tried", False):
-                            # 만들었는데 강화가 안 켜짐 = 주문서가 없음 → 상자 더블클릭으로 열기(빈칸만큼) → 모두 확인 → 0 → +5 (주문서가 생김)
+                            # 만들었는데 강화가 안 켜짐 = 주문서가 없음 → 주문서 모으기: 상자 열기(빈칸만큼) → 0 → +5 를 5000장까지
                             self._enh_box_tried = True
-                            log("📜 강화 시작이 안 켜짐 → 주문서가 없는 걸로 보고: 상자 열기(빈칸만큼) → 0 → +5 강화")
-                            self._enh_escape()
-                            rb = self._enh_open_boxes(log)
-                            if rb == "stop":
-                                return
-                            if rb:
-                                self._enh_escape()
-                                s0 = self._enh_go_multi(log)
-                                if s0:
-                                    r0 = self._enh_one_batch(log, s0, 0, 5)
-                                    if r0 == "stop":
-                                        return
-                                    if r0 is True:
-                                        self._enh_empty_n = 0      # 주문서가 생겼으니 '만든 뒤에도 안 켜짐' 횟수 처음부터
-                            log("↺ 상자 열기·0→+5 끝 → 다시 제작부터")
+                            self._enh_scroll_mode = True
+                            self._enh_empty_n = 0
+                            log("📜 강화 시작이 안 켜짐 → 주문서가 없는 걸로 보고 모으기 시작: 상자 열기(빈칸만큼) → 0 → +5, 5000장 될 때까지")
                             break
                         if not did:
                             empty_after_craft = getattr(self, "_enh_empty_n", 0) + 1
