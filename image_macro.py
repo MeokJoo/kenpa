@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "148.8"
+APP_VERSION = "148.9"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -6614,6 +6614,7 @@ class ImageMacroApp:
         log = self._srv_log
         try:
             acc = self._hunt_account()
+            self._hunt_q_t = -1e9                 # 시간 충전석(Q): 알비노 AUTO 확인되면 바로 한 번
             self._hunt_keep_front = True          # 화면 읽기 전마다 본케 창 맨 앞으로 (모니터 꺼서 창이 겹쳐도 읽게)
             log(f"🗡 본케 사냥 시작: {acc['id']} (F8 누를 때까지 계속 지켜봄 · 본케 창을 계속 맨 앞으로)")
             while not self.stop_flag.is_set():
@@ -6642,6 +6643,14 @@ class ImageMacroApp:
                     if self._hunt_find("본_알비노분지.png", 0.74, (1250, 240, 1461, 300)):
                         miss = 0
                         self._hunt_auto(log, quiet=True)        # 1분마다: AUTO 꺼져 있으면 다시 켬
+                        # 시간 충전석: 알비노에서 AUTO 중이면 30분마다 Q (처음 도착했을 때 한 번 + 30분마다)
+                        if time.perf_counter() - getattr(self, "_hunt_q_t", -1e9) >= 1800:
+                            self._hunt_q_t = time.perf_counter()
+                            self._hunt_front()
+                            time.sleep(0.3)
+                            self._tap(keyboard.KeyCode.from_vk(0x51) if sys.platform == "win32"
+                                      else keyboard.KeyCode.from_char("q"))   # 한글 입력 상태여도 Q 키 자체로
+                            log("⏳ 시간 충전석: Q 누름 (30분마다)")
                         continue
                     miss += 1
                     if miss >= 3:
