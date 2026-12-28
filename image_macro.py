@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "148.5"
+APP_VERSION = "148.6"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7676,9 +7676,6 @@ class ImageMacroApp:
             log("⚠ 소지품 칸 수(○○○/300)를 못 읽었어요 → 다시")
             return False
         free = 300 - n
-        if n > 220 and not getattr(self, "_enh_no5", False):   # 칸이 많이 찼으면 +5 → +6 먼저 (터진 건 없어져서 칸이 빔)
-            log(f"🎒 소지품 {n}/300 (220 넘음) → 제작 전에 +5 축복받은 → +6 강화부터")
-            return "six"
         if free < 1:      # 칸이 없으면 제작은 건너뛰고 있는 +3부터 강화
             log("🎒 소지품 300/300 → 제작 건너뛰고 강화부터")
             return True
@@ -8035,18 +8032,12 @@ class ImageMacroApp:
         return r6
 
     def _enh_scroll_round(self, log):
-        """주문서 모으기 한 바퀴: (220칸 넘으면 +5→+6 먼저) → 상자 열기(빈칸만큼) → 0 → +5 → 주문서 개수 읽기.
+        """주문서 모으기 한 바퀴: 상자 열기(빈칸만큼) → 0 → +5 → 주문서 개수 읽기.
         주문서 5000장 이상이면 모으기 끝 → 다시 +3 축복 만들기. → 'stop' / True / False"""
         x = self._enh_inv_open(log)
         if not x:
             return False
         self._enh_click(self._enh_at(x, self.INV_X, (933, 123)), 1, 0.8)        # 검색 초기화
-        n = self._enh_count(x)
-        if n is not None and n > 220 and not getattr(self, "_enh_no5", False):
-            log(f"🎒 소지품 {n}/300 (220 넘음) → 상자 열기 전에 +5 → +6 강화부터")
-            self._enh_escape()
-            r6 = self._enh_six(log)
-            return "stop" if r6 == "stop" else bool(r6)
         self._enh_escape()
         rb = self._enh_open_boxes(log)
         if rb == "stop" or not rb:
@@ -8081,7 +8072,7 @@ class ImageMacroApp:
             if not self._enh_setup():
                 log("⚠ '악몽' 게임 창을 못 찾았어요 (본케 창을 켜 두고 다시)")
                 return
-            log("⚒ 강화 매크로 시작: 상자로 +3 화룡의 수정 제작(빈칸만큼) → 제작에서 +3 축복받은 으로 → +3→+5 다중 강화 → 반복, 소지품 220칸 넘으면 +5→+6 (F8 정지)")
+            log("⚒ 강화 매크로 시작: 상자로 +3 화룡의 수정 제작(빈칸만큼) → 제작에서 +3 축복받은 으로 → +3→+5 다중 강화 → 반복 (F8 정지)")
             fails = 0
             self._enh_empty_n = 0
             self._enh_no5 = False
@@ -8100,15 +8091,6 @@ class ImageMacroApp:
                 r = self._enh_craft(log)
                 if r == "stop":
                     return
-                if r == "six":
-                    r6 = self._enh_six(log)
-                    if r6 == "stop":
-                        return
-                    if r6 is False:
-                        fails += 1
-                    elif r6 is True:
-                        fails = 0
-                    continue
                 if not r:
                     fails += 1
                     self._enh_escape()
@@ -8143,7 +8125,7 @@ class ImageMacroApp:
                         break
                     did = True
                     self._enh_empty_n = 0
-                    self._enh_no5 = False          # +3 → +5 강화를 했으니 +5가 새로 생김 → 220 넘으면 다시 +6
+                    self._enh_no5 = False          # (지금은 +6 강화를 안 씀 — 남겨 둔 값)
                     self._enh_box_tried = False    # 강화가 됐으니 다음에 주문서가 떨어지면 다시 상자 열기
                     if not r:
                         fails += 1
