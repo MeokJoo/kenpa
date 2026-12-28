@@ -489,6 +489,9 @@ P_JOY = (153, 453)          # 조이스틱 가운데 (가로 1020 기준)
 P_POTION = (262, 44, 300, 62)     # 물약 개수 숫자 칸
 
 
+TOWER_LIMIT = {"npc": 45, "move": 30, "shop": 90, "recover": 90, "pay": 45, "other": 120}   # 이 화면에서 이 초 넘게 그대로면 ESC
+
+
 TOWER_WP = [(617, 418), (504, 429), (423, 413), (381, 373), (398, 338), (422, 300)]   # 끝점 = 사냥 자리 (사용자 지정, 03:18)
 P_MINI, P_MAPX = (938, 128), (981, 35)     # 미니맵(누르면 지도) · 지도 X
 
@@ -549,11 +552,12 @@ class TowerEye(Eye):
         return f"지도화면 {'예' if ok else '아니오'}"
 
     def zone(self, g):
-        if self.score(g, "탑입구", (870, 168, 1005, 210))[0] >= 0.75:
-            return "town"
-        if self.score(g, "탑정상", (870, 168, 1005, 210))[0] >= 0.75:
-            return "field"
-        return "other"
+        # '지배의 탑 입구'와 '지배의 탑 정상' 글자가 거의 같아서 둘 다 재보고 더 맞는 쪽으로 (먼저 맞는 쪽 X)
+        a = self.score(g, "탑입구", (870, 168, 1005, 210))[0]
+        b = self.score(g, "탑정상", (870, 168, 1005, 210))[0]
+        if max(a, b) < 0.75:
+            return "other"
+        return "town" if a > b else "field"
 
     def screen(self, f):
         g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
@@ -593,9 +597,32 @@ class TowerRevive(Revive):
         self.buy = "no"            # no → need → npc → shop → done
         self.walk_n = 0
         self.walk_hp = True
+        self.to_key, self.to_n = None, 0      # 시간초과: 어떤 화면 몇 번째
+        self.reset_req = False                # True → 바깥에서 처음부터 다시
 
     def not_mine(self, f, s, t):
         return False
+
+    def tick(self, img):
+        s = super().tick(img)
+        lim = TOWER_LIMIT.get(s)
+        if not lim or s != self.prev:
+            return s
+        t = self.now()
+        stay = t - self.since
+        key = (s, round(self.since, 1))
+        if key != self.to_key:
+            self.to_key, self.to_n = key, 0
+        if stay >= lim * (self.to_n + 1):
+            self.to_n += 1
+            self.io.shot_img(f"시간초과_{s}", img)
+            if self.to_n >= 3:
+                self.io.log(f"⏱ '{s}' 화면 {int(stay)}초째 그대로 · ESC 3번 해도 안 바뀜 → 처음부터 다시")
+                self.reset_req = True
+            else:
+                self.io.log(f"⏱ '{s}' 화면 {int(stay)}초째 그대로 → ESC ({self.to_n}번째, 화면은 막힘기록에 저장)")
+            self.io.esc()
+        return s
 
     def _s_town(self, f, t, stay):
         if self.stage == "heal" and self.buy == "no" and self.e.potion_low(f):

@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "146.7"
+APP_VERSION = "147"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -6845,6 +6845,13 @@ class ImageMacroApp:
                 def key5(self):
                     return False
 
+                def esc(self):
+                    if app.stop_flag.is_set() or not at((10, 10)):
+                        return
+                    raise_win()
+                    app._tap(keyboard.Key.esc)
+                    time.sleep(0.6)
+
                 def grab(self):
                     with mss.mss() as sc2:
                         return grab(sc2)
@@ -6880,13 +6887,93 @@ class ImageMacroApp:
             rv = TowerRevive(eye, io)
             rv.stage = "recover"
             log("🗼 지배의 탑 사냥 시작: 악몽 창 (F8 누를 때까지)")
+            prog = {"t": time.time(), "scr": "-", "beat": time.time(), "noimg": None, "other": None, "said": set()}
+            me_tid = threading.get_ident()
+            run_id = object()
+            self._tower_run_id = run_id
+
+            def watchdog():
+                """사냥 루프가 멈춰 있으면: 3분 → 어디서 멈췄는지 기록 · 10분 → 매크로를 다시 켜서 탑 사냥 이어서"""
+                said = False
+                while getattr(app, "_tower_run_id", None) is run_id and not app.stop_flag.is_set():
+                    time.sleep(10)
+                    idle = time.time() - prog["t"]
+                    if idle < 180 or prog.get("login"):
+                        said = False
+                        continue
+                    if not said:
+                        said = True
+                        try:
+                            import traceback
+                            fr = sys._current_frames().get(me_tid)
+                            st = "".join(traceback.format_stack(fr)[-6:]) if fr else "(스레드 없음)"
+                        except Exception as e:
+                            st = str(e)
+                        log(f"🐶 감시자: 사냥 루프가 {int(idle)}초째 멈춤 → 멈춘 곳 기록")
+                        try:
+                            with open(os.path.join(BASE_DIR, "막힘기록", time.strftime("탑_%m%d_%H%M%S_루프멈춤.txt")),
+                                      "w", encoding="utf-8") as fp:
+                                fp.write(st)
+                        except Exception:
+                            pass
+                    if idle >= 600:
+                        log("🐶 감시자: 10분째 멈춤 → 매크로를 다시 켜서 탑 사냥 이어서")
+                        args = [sys.executable, os.path.abspath(__file__)]
+                        if getattr(app, "cur_path", None):
+                            args.append(app.cur_path)
+                        args.append("--tower")
+                        app.ui(lambda: app._restart(args))
+                        return
+
+            threading.Thread(target=watchdog, daemon=True).start()
+
+            def beat(img):
+                """5분마다 상태 한 줄 + 이상한 상태는 한 번씩 기록"""
+                now_t = time.time()
+                win = self._hunt_title_hwnd() is not None
+                if img is None:
+                    prog["noimg"] = prog["noimg"] or now_t
+                    if now_t - prog["noimg"] >= 60 and "noimg" not in prog["said"]:
+                        prog["said"].add("noimg")
+                        log(f"⚠ 1분째 악몽 창 화면을 못 읽음 (창 {'있음' if win else '없음'}) → 창 확인 계속")
+                else:
+                    prog["noimg"] = None
+                    prog["said"].discard("noimg")
+                if prog["scr"] == "other":
+                    prog["other"] = prog["other"] or now_t
+                    if now_t - prog["other"] >= 60 and "other" not in prog["said"] and img is not None:
+                        prog["said"].add("other")
+                        io.shot_img("모르는화면_1분", img)
+                        log("⚠ 1분째 모르는 화면 → 화면을 막힘기록에 저장")
+                else:
+                    prog["other"] = None
+                    prog["said"].discard("other")
+                if now_t - prog["beat"] < 300:
+                    return
+                prog["beat"] = now_t
+                extra = ""
+                if img is not None:
+                    try:
+                        f = Eye.norm(img)
+                        extra = f" · HP {'80%↑' if eye.hp_ok(f) else '낮음'} · AUTO {eye.auto(f)}"
+                    except Exception:
+                        pass
+                log(f"💓 상태: 창 {'있음' if win else '없음'} · 화면 {prog['scr']} · 단계 {getattr(rv, 'stage', '-')}{extra}")
+
             with mss.mss() as sc:
                 while not self.stop_flag.is_set():
+                    prog["t"] = time.time()
                     if not self._hunt_alive() or self._hunt_title_hwnd() is None:
                         self._last_login_hwnd = self._hunt_title_hwnd()
                         if not self._hunt_alive():
                             log("🔌 악몽 창이 없음 → 서버 확인 → 본케 접속")
-                            if not self._tower_login(acc, log):
+                            prog["login"] = True               # 접속(서버 기다림 포함)은 오래 걸려도 감시자가 끼어들지 않음
+                            try:
+                                ok = self._tower_login(acc, log)
+                            finally:
+                                prog["login"] = False
+                                prog["t"] = time.time()
+                            if not ok:
                                 if not self._wait(60):
                                     break
                                 continue
@@ -6904,13 +6991,18 @@ class ImageMacroApp:
                     img = grab(sc)
                     if img is not None:
                         last["img"] = img
-                        rv.tick(img)
+                        prog["scr"] = rv.tick(img)
+                        if getattr(rv, "reset_req", False):
+                            rv = TowerRevive(eye, io)
+                            rv.stage = "recover"
+                    beat(img)
                     if not self._wait(0.8):
                         break
             log(f"■ 지배의 탑 사냥 멈춤 (죽음 {rv.death_total}번, 복구 다이아 {rv.dia}개)")
         except Exception as e:
             log(f"⚠ 지배의 탑 오류: {e}"[:300])
         finally:
+            self._tower_run_id = None
             self.running = False
             self._hunting = self._reviving = self._towering = False
             self.ui(lambda: self.set_status("정지됨", "#dfe6e9"))
