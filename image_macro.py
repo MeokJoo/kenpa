@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "148.6"
+APP_VERSION = "148.7"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7719,12 +7719,16 @@ class ImageMacroApp:
         f50 = (free - 1) // 50                 # 처음 1개 + 50씩 + 10씩 → 빈칸 수를 넘지 않게
         f10 = (free - 1 - f50 * 50) // 10
         q = 1 + f50 * 50 + f10 * 10
-        log(f"🎒 소지품 {n}/300 (빈칸 {free}) → +3 화룡의 수정 {q}개 제작 (+50×{f50}, +10×{f10})")
         ref = (1148, 46)
+        if self._enh_mat_short(m):            # 1개 만들 상자도 모자람 (재료 '총합 6 / 9' 빨강)
+            return self._enh_box_refill(log, m, "상자가 1개 만들 만큼도 없음")
+        log(f"🎒 소지품 {n}/300 (빈칸 {free}) → +3 화룡의 수정 {q}개 제작 (+50×{f50}, +10×{f10})")
         for _ in range(f50):
             self._enh_click(self._enh_at(m, ref, (1065, 736)), 1, 0.25)
         for _ in range(f10):
             self._enh_click(self._enh_at(m, ref, (927, 736)), 1, 0.25)
+        if self._enh_mat_short(m):            # 정한 수량만큼 상자가 모자람 → 상자 더 받고 다시
+            return self._enh_box_refill(log, m, f"{q}개 만들 상자가 모자람")
         self._enh_click(self._enh_at(m, ref, (1240, 736)), 1, 1.5)             # 제작
         end = time.perf_counter() + 180
         skipped = False
@@ -7744,6 +7748,31 @@ class ImageMacroApp:
         if m2:
             self._enh_click(self._enh_at(m2, ref, (1340, 47)), 1, 1.0)        # 제작 창 X
         return True
+
+    def _enh_mat_short(self, m):
+        """제작 화면 재료 줄 '총합 6 (창고 0) / 9' 가 빨강 = 상자 모자람 (m = 제작 제목 자리)"""
+        k = self._enh_k or 1.0
+        p = self._enh_at(m, (1148, 46), (760, 450))
+        try:
+            with mss.mss() as sc:
+                im = np.array(sc.grab({"left": p[0], "top": p[1], "width": int(145 * k), "height": int(22 * k)}))[:, :, :3]
+            r = im.reshape(-1, 3).astype(int)
+            red = (r[:, 2] > 170) & (r[:, 1] < 90) & (r[:, 0] < 90)
+            return int(red.sum()) >= max(40, int(150 * k * k))
+        except Exception:
+            return False
+
+    def _enh_box_refill(self, log, m, why):
+        """상자 모자람 → 제작 창 닫기 → Choice 상자에서 화룡의 수정 상자 999개 → 다시 제작부터(False)"""
+        log(f"📦 {why} → 제작 창 닫고 Choice 상자에서 화룡의 수정 상자 999개 받기")
+        self._enh_click(self._enh_at(m, (1148, 46), (1340, 47)), 1, 1.0)      # 제작 창 X
+        x = self._enh_inv_open(log)
+        if not x:
+            return False
+        if not self._enh_choice_open(log, x):
+            log("⛔ 상자가 모자라는데 Choice 상자도 없어요 → 멈춤")
+            return "stop"
+        return False          # 상자 받았으니 처음부터 다시 제작
 
     def _enh_craft_open(self, log, what="합치기"):
         """≡ → 제작 → 장비 → 4번째(악세서리) → 아래로 끌어서 '수정' 하위 목록까지 → 제작 창 제목 자리 (못 가면 None)"""
