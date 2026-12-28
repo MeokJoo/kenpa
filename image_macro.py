@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "148.7"
+APP_VERSION = "148.8"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -6614,7 +6614,8 @@ class ImageMacroApp:
         log = self._srv_log
         try:
             acc = self._hunt_account()
-            log(f"🗡 본케 사냥 시작: {acc['id']} (F8 누를 때까지 계속 지켜봄)")
+            self._hunt_keep_front = True          # 화면 읽기 전마다 본케 창 맨 앞으로 (모니터 꺼서 창이 겹쳐도 읽게)
+            log(f"🗡 본케 사냥 시작: {acc['id']} (F8 누를 때까지 계속 지켜봄 · 본케 창을 계속 맨 앞으로)")
             while not self.stop_flag.is_set():
                 if not self._hunt_once(acc, log):
                     if not self._wait(60):
@@ -6651,6 +6652,7 @@ class ImageMacroApp:
         except Exception as e:
             log(f"⚠ 본케 사냥 오류: {e}"[:200])
         finally:
+            self._hunt_keep_front = False
             self.running = False
             self._hunting = False
             self.ui(lambda: self.set_status("정지됨", "#dfe6e9"))
@@ -7226,8 +7228,42 @@ class ImageMacroApp:
         except Exception:
             return None
 
+    def _hunt_keep_visible(self):
+        """본케 사냥 중에만: 화면 읽기 전에 본케 창을 맨 앞으로 (다른 창이 덮고 있으면 엉뚱하게 읽음),
+        창이 화면 밖으로 나가 있으면(모니터 꺼서 배치가 바뀜 등) 왼쪽 위로 옮김. 2초에 한 번만."""
+        if not getattr(self, "_hunt_keep_front", False) or sys.platform != "win32":
+            return
+        now = time.perf_counter()
+        if now - getattr(self, "_hunt_front_t", 0) < 2.0:
+            return
+        self._hunt_front_t = now
+        h = getattr(self, "_last_login_hwnd", None)
+        if not h:
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+            u = ctypes.windll.user32
+            if u.GetForegroundWindow() != h or u.IsIconic(h):
+                self._hunt_front()
+                time.sleep(0.3)
+            c = self._hunt_client()
+            if not c:
+                return
+            vx, vy = u.GetSystemMetrics(76), u.GetSystemMetrics(77)            # 모든 모니터를 합친 화면
+            vw, vh = u.GetSystemMetrics(78), u.GetSystemMetrics(79)
+            if c[0] < vx or c[1] < vy or c[0] + c[2] > vx + vw or c[1] + c[3] > vy + vh:
+                r = wintypes.RECT()
+                u.GetWindowRect(h, ctypes.byref(r))
+                u.MoveWindow(h, 0, 0, r.right - r.left, r.bottom - r.top, True)
+                time.sleep(0.5)
+                self._srv_log("🖥 본케 창이 화면 밖으로 나가 있음 → 화면 왼쪽 위로 옮김")
+        except Exception:
+            pass
+
     def _hunt_find(self, name, thr=0.8, box=None, ref=None, facs=(1.0, 0.97, 1.03, 0.94, 1.06)):
         """그림을 본케 화면에서 찾기 (창 크기에 맞춰 크기 바꿔서). box = ref(기본 1461) 기준 (x0,y0,x1,y1)"""
+        self._hunt_keep_visible()
         c = self._hunt_client()
         if not c or not img_exists(name):
             return None
