@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "147.2"
+APP_VERSION = "147.3"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -7649,12 +7649,33 @@ class ImageMacroApp:
         if not c:
             return False
         k = self._enh_k or c[3] / float(ENH_REF_H)
-        mb = self._enh_find("강_메뉴.png", 0.85) or (int(c[0] + 1343 * k), int(c[1] + 39 * k))
-        self._enh_click(mb, 1, 1.2)
-        mm = self._enh_wait("강_메뉴제작.png", 3, 0.85)
+        mm = self._enh_find("강_메뉴제작.png", 0.85)          # 이미 메뉴가 열려 있으면 그대로
+        for i in range(3):
+            if mm or self.stop_flag.is_set():
+                break
+            mb = self._enh_find("강_메뉴.png", 0.8)
+            if not mb:
+                # ≡ 이 안 보임 = 다른 창(강화 결과·정보창 등)이 덮고 있음 → ESC로 닫고 다시 봄
+                self._hunt_front()
+                self._tap(keyboard.Key.esc)
+                self._wait(1.0)
+                self._enh_escape()
+                mm = self._enh_find("강_메뉴제작.png", 0.85)
+                if mm:
+                    break
+                mb = self._enh_find("강_메뉴.png", 0.8) or (int(c[0] + 1343 * k), int(c[1] + 39 * k))
+            self._enh_click(mb, 1, 1.0)
+            mm = self._enh_wait("강_메뉴제작.png", 4, 0.85)
         if not mm:
-            log("⚠ 합치기: 메뉴에서 '제작'이 안 보여요")
-            self._enh_click(mb, 1, 0.8)
+            log("⚠ 합치기: 메뉴에서 '제작'이 안 보여요 (3번 시도) → 화면을 '강화_합치기_메뉴못찾음.png'로 저장")
+            try:
+                s = self._enh_shot()
+                if s:
+                    cv2.imencode(".png", s[0])[1].tofile(os.path.join(BASE_DIR, "강화_합치기_메뉴못찾음.png"))
+            except Exception:
+                pass
+            self._hunt_front()
+            self._tap(keyboard.Key.esc)
             return False
         self._enh_click(mm, 1, 2.0)
         t = self._enh_wait("강_제작제목.png", 6, 0.8)
