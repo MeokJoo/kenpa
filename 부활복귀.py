@@ -600,9 +600,61 @@ class TowerRevive(Revive):
         self.walk_hp = True
         self.to_key, self.to_n = None, 0      # 시간초과: 어떤 화면 몇 번째
         self.reset_req = False                # True → 바깥에서 처음부터 다시
+        self.r_retry = 0                      # 경험치 복구 다시 한 횟수 (복구는 꼭 해야 함)
 
     def not_mine(self, f, s, t):
         return False
+
+    # ---- 경험치 복구는 꼭: 중간에 안 되면 '넘어가지' 않고 창 닫고 처음(복구 알림)부터 다시 ----
+    TOWER_MAX_DIA = 1000      # 한 번 복구에 이보다 많이 들 때만 취소 (그 외엔 무조건 복구)
+
+    def _reset_recover(self):
+        super()._reset_recover()
+        self.r_blind = False      # 복구 알림이 안 보여도 한 번은 눌러 봄
+
+    def _end_recover(self, why):
+        if self.r_end:
+            return
+        done = why.startswith("✅") or "목록 비었음" in why
+        give_up = ("첫 칸이 경험치가 아님" in why or "한도" in why or "복구 알림 없음" in why)
+        if done or give_up:
+            if done:
+                self.r_retry = 0
+            return super()._end_recover(why)
+        self.r_retry += 1
+        wait = min(60, 5 * self.r_retry)
+        self.io.log(f"{why.replace('→ 넘어감', '').replace('→ 그만하고 사냥터로', '').strip()} "
+                    f"→ 복구는 꼭 해야 해서 창 닫고 {wait}초 뒤 복구 알림부터 다시 ({self.r_retry}번째)")
+        self.io.shot("복구다시")
+        if self.prev == "pay":
+            self.io.click(P_CANCEL)
+        elif self.prev == "recover":
+            self.io.click(P_CLOSE)
+        self._reset_recover()
+        self.stage = "recover"
+        self.r_wait = self.now() + wait
+
+    def _s_pay(self, f, t, stay):
+        if stay < 0.6 or t < self.r_wait:
+            return
+        if self.stage != "recover" or self.r_end:
+            self._click("cancel", P_CANCEL, 2)
+            return
+        c = self.e.cost(f)
+        if c is None:
+            self.r_bad += 1
+            if self.r_bad < 4:
+                return
+            if self.r_bad == 4:
+                self.io.shot("복구비용못읽음")
+                self.io.log("⚠ 복구 비용 숫자를 못 읽음 → 그래도 확인 누름 (복구는 꼭)")
+        elif c > self.TOWER_MAX_DIA:
+            if self._click("cancel", P_CANCEL, 2):
+                self._end_recover(f"⚠ 복구 비용 다이아 {c}개 (한도 {self.TOWER_MAX_DIA}개 넘음) → 취소 · 직접 확인 필요")
+            return
+        if self._click("ok", P_OK, 4):
+            self.pending = c or 0         # 창이 닫힌 걸 보고 나서 복구한 것으로 셈
+            self.r_wait = t + 4
 
     def tick(self, img):
         s = super().tick(img)
@@ -652,6 +704,14 @@ class TowerRevive(Revive):
             return
         if self.stage == "recover":
             self.walk_n = 0
+            # 복구 알림(초록 십자가)을 못 알아봤을 수도 있음 → '알림 없음'으로 넘어가기 전에 그 자리를 한 번은 눌러 봄
+            if (not self.r_end and not self.r_blind and stay >= 4 and t >= self.r_wait
+                    and not self.e.cross(f)):
+                self.r_blind = True
+                if self._click("cross", P_CROSS, 4):
+                    self.io.log("▶ 복구 알림이 안 보이지만 혹시 몰라 그 자리 한 번 눌러 봄")
+                    self.r_wait = t + 3
+                return
         super()._s_town(f, t, stay)
 
     def _s_npc(self, f, t, stay):
