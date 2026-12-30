@@ -457,7 +457,7 @@ class Revive:
                 self.stone_last, left = t, STONE_EVERY
                 if self.stone_save:
                     self.stone_save(t)
-                self.io.log("💎 시간 충전석 (5번 키) → 30분 뒤 다시")
+                self.io.log(f"💎 시간 충전석 ({getattr(self, 'STONE_KEY', '5번')} 키) → 30분 뒤 다시")
             self.io.status(f"⚔ {FIELD} 사냥 중 · 죽음 {self.death_total}번 · 다이아 {self.dia}개 · 충전석 {max(0, int(left)) // 60}분 뒤 (F8 정지)")
         elif a == "off":
             self.auto_off_t = self.auto_off_t or t
@@ -590,10 +590,11 @@ class TowerEye(Eye):
 
 
 class TowerRevive(Revive):
+    STONE_KEY = "Q"
     """io 에 walk((dx,dy), 초) · drag(시작, 끝) 이 더 있어야 함"""
 
     def __init__(self, eye, io, now=time.time):
-        super().__init__(eye, io, now=now, stone_last=now() + 10 ** 9)
+        super().__init__(eye, io, now=now, stone_last=0.0)      # 시간 충전석(Q): AUTO 켜지면 바로 한 번, 그 뒤 30분마다
         self.buy = "no"            # no → need → npc → shop → done
         self.walk_n = 0
         self.walk_hp = True
@@ -716,10 +717,10 @@ class TowerRevive(Revive):
         if self.stage != "hunt":
             if stay < 1.5:
                 return
-            self.io.log("✅ 지배의 탑 정상 도착 → 사냥 자리로 걸어감 (맞으면 바로 AUTO)")
+            self.io.log("✅ 지배의 탑 정상 도착 → 그 자리에서 AUTO (걸어가지 않음)")
             self.stage = "hunt"
             self.buy = "no"
-            self.walk_n = 0
+            self.walk_n = 99          # 사냥 자리로 걷기 안 함 (포탈 C 도착한 자리에서 바로 AUTO)
             self.wp_i = -1
             self.last_pt = None
             self.auto_n = self.auto_hold = 0

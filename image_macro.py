@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "149.2"
+APP_VERSION = "150"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -6826,6 +6826,9 @@ class ImageMacroApp:
                 return int(c[0] + g[0] + p[0] * k), int(c[1] + g[1] + p[1] * k)
 
             def grab(sc):
+                # 화면 읽기 전에 악몽 창을 맨 앞으로 (모니터 꺼서 창이 겹쳐도 읽게), 화면 밖이면 왼쪽 위로 (2초에 한 번)
+                app._hunt_keep_front = True
+                app._hunt_keep_visible()
                 c = app._hunt_client()
                 if not c or c[2] < 300:
                     return None
@@ -6888,7 +6891,13 @@ class ImageMacroApp:
                     app.ms.release(mouse.Button.left)
 
                 def key5(self):
-                    return False
+                    # 시간 충전석: 30분마다 Q (한글 입력 상태여도 Q 키 자체로)
+                    if app.stop_flag.is_set() or not at((10, 10)):
+                        return False
+                    raise_win()
+                    app._tap(keyboard.KeyCode.from_vk(0x51))
+                    time.sleep(0.3)
+                    return True
 
                 def esc(self):
                     if app.stop_flag.is_set() or not at((10, 10)):
@@ -7047,6 +7056,7 @@ class ImageMacroApp:
         except Exception as e:
             log(f"⚠ 지배의 탑 오류: {e}"[:300])
         finally:
+            self._hunt_keep_front = False
             self._tower_run_id = None
             self.running = False
             self._hunting = self._reviving = self._towering = False
