@@ -564,6 +564,8 @@ class TowerEye(Eye):
         self.g = g
         if self.score(g, "상점제목", (800, 10, 920, 60))[0] >= 0.8:
             return "shop"
+        if "종료문구" in self.t and self.score(g, "종료문구", (380, 350, 650, 420))[0] >= 0.8:
+            return "quit"            # ESC 때문에 뜬 '게임을 종료 하시겠습니까?' → 취소
         return super().screen(f)
 
     def who(self, f):
@@ -608,6 +610,11 @@ class TowerRevive(Revive):
         return False
 
     DEST, TELE = "지배의 탑 정상", "지배의 탑 정상 포탈 C"     # 사냥터 이름 · NPC 목록에서 누를 칸 (기록용)
+
+    def _s_quit(self, f, t, stay):
+        """'게임을 종료 하시겠습니까?' → 절대 확인 X, 취소"""
+        if stay >= 0.5 and self._click("quitno", (420, 471), 2):
+            self.io.log("▶ '게임을 종료 하시겠습니까?' → 취소 (끄지 않음)")
 
     # ---- 경험치 복구는 꼭: 중간에 안 되면 '넘어가지' 않고 창 닫고 처음(복구 알림)부터 다시 ----
     TOWER_MAX_DIA = 1000      # 한 번 복구에 이보다 많이 들 때만 취소 (그 외엔 무조건 복구)
@@ -882,9 +889,9 @@ class IsleEye(TowerEye):
     isle = True          # 마지막으로 본 마을이 잊혀진 섬인지
 
     def zone(self, g):
-        safe = max(self.score(g, "안전지대", (900, 188, 992, 232))[0],
+        safe = self._safe_blue() or max(self.score(g, "안전지대", (900, 188, 992, 232))[0],
                    self.score(g, "잊섬안전", (900, 188, 992, 232))[0] if "잊섬안전" in self.t else 0.0) >= 0.7
-        here = self.score(g, "잊혀진섬", (870, 160, 1005, 225))[0] >= 0.8
+        here = self.score(g, "잊혀진섬", (870, 160, 1005, 225))[0] >= 0.58     # 글자 뒤 배경·창 크기 따라 0.62~1.0 (탑 화면은 0.4 아래)
         if here:
             if safe and self.score(g, "대기마을", (870, 160, 1010, 225))[0] >= 0.8:
                 self.isle = False             # 잊혀진 섬 '대기 마을' (죽으면 여기) → 잊혀진 섬 텔레포터부터
@@ -896,10 +903,25 @@ class IsleEye(TowerEye):
             return "town"
         return "other"
 
+    def screen(self, f):
+        self.f = f
+        return super().screen(f)
+
+    def _safe_blue(self):
+        """지역 이름 밑 'Safety Zone'은 파란 글자, 'Normal Zone'은 흰 글자 → 색으로 마을/사냥터 구분"""
+        f = getattr(self, "f", None)
+        if f is None:
+            return False
+        a = f[194:214, 905:990].astype(int)
+        b, gg, r = a[..., 0], a[..., 1], a[..., 2]
+        blue = float(((b > 150) & (b - r > 80) & (b - gg > 30)).mean())
+        white = float(((b > 180) & (gg > 180) & (r > 180)).mean())
+        return blue >= 0.04 and white < 0.035
+
     def field_npc(self):
         if self.isle:
             v, p = self.score(self.g, "잊섬동쪽텔", (20, 110, 320, 480))
-            return p if v >= 0.95 else None
+            return p if v >= 0.9 else None          # 동쪽 0.93~1.0 · 남쪽/북쪽 칸 0.85 아래
         if "잊섬텔" in self.t:
             v, p = self.score(self.g, "잊섬텔", (20, 110, 320, 480))
             return p if v >= 0.93 else None
