@@ -875,8 +875,9 @@ class TowerRevive(Revive):
 
 
 # ===================== 🏝 잊혀진 섬 동쪽 지역 (본케 '악몽') =====================
-# 죽음 → 재시작 → 경험치 복구(꼭) → 물약 → [잊혀진 섬 마을(Safety Zone)] NPC → '동쪽 지역 텔레포터' → 확인 → 도착(Normal Zone) → AUTO
-# 잊혀진 섬이 아닌 마을에서 깨어나면: NPC → '잊혀진 섬 텔레포터'(그림 부_잊섬텔.png 있을 때) → 확인 → 잊혀진 섬 마을 → 위와 같음
+# 죽으면 '잊혀진 섬 대기 마을'에서 깨어남 (NPC 목록: 기란 텔레포터 · 잊혀진 섬 텔레포터 · 회복의 신녀 — 잡화상인 없음)
+# 죽음 → 재시작 → 경험치 복구(꼭) → [대기 마을] NPC → '잊혀진 섬 텔레포터' → 확인
+# → [잊혀진 섬 마을] (물약 모자라면 여기서 잡화상인 1000개) → NPC → '동쪽 지역 텔레포터' → 확인 → 도착(Normal Zone) → AUTO
 class IsleEye(TowerEye):
     isle = True          # 마지막으로 본 마을이 잊혀진 섬인지
 
@@ -885,6 +886,9 @@ class IsleEye(TowerEye):
                    self.score(g, "잊섬안전", (900, 188, 992, 232))[0] if "잊섬안전" in self.t else 0.0) >= 0.7
         here = self.score(g, "잊혀진섬", (870, 160, 1005, 225))[0] >= 0.8
         if here:
+            if safe and self.score(g, "대기마을", (870, 160, 1010, 225))[0] >= 0.8:
+                self.isle = False             # 잊혀진 섬 '대기 마을' (죽으면 여기) → 잊혀진 섬 텔레포터부터
+                return "town"
             self.isle = True
             return "town" if safe else "field"
         if TowerEye.zone(self, g) == "town":     # 지배의 탑 입구 마을에서 깨어남
@@ -911,6 +915,15 @@ class IsleRevive(TowerRevive):
 
     def _s_town(self, f, t, stay):
         # 잊혀진 섬이 아닌 마을 + '잊혀진 섬 텔레포터' 그림이 아직 없음 → 누르지 않고 알림 (1분마다 다시 봄)
+        # 대기 마을엔 잡화상인이 없음 → 물약은 잊혀진 섬 마을에 가서 삼
+        if self.stage == "heal" and not self.e.isle and self.buy == "no" and self.e.potion_low(f):
+            self.buy = "later"
+            self.io.log("🧪 물약이 10개 아래 → 대기 마을엔 잡화상인이 없어서 잊혀진 섬 마을에 가서 1000개 사기")
+        if self.stage == "travel" and self.e.isle and self.buy == "later":
+            self.buy = "need"
+            self.stage, self.heal_t = "heal", None
+            self.io.log("🧪 잊혀진 섬 마을 도착 → 잡화상인에서 물약 1000개 사기")
+            return
         if self.stage == "travel" and not self.e.isle and "잊섬텔" not in self.e.t:
             if t >= self.t_wait:
                 self.io.shot("잊섬아닌마을")
