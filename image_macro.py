@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "150.3"
+APP_VERSION = "150.4"
 # 은기사 마을까지 가는 튜토리얼(새 캐릭터·Lv1)은 게임이 바뀌어서(에스카로스 행정지구 시작) 임시로 막아 둠
 #  → 시나리오2만: Lv1 계정·캐릭터 없는 계정은 건너뛰고, 시나리오2가 끝나도 새 계정 만들기(시나리오1)로 안 넘어감
 TUTORIAL_BLOCKED = True
@@ -4758,12 +4758,57 @@ class ImageMacroApp:
                 self.kb.release(keyboard.Key.shift)
             time.sleep(0.03)
 
+    def _lv1_mail_only(self, s):
+        """Lv1 계정 (튜토리얼 막아 둔 동안): 시나리오2 스마트 단계에서 출석체크·우편함 규칙만 남기고,
+        우편함을 닫으면 클라이언트 X → '게임을 종료하시겠습니까?' 확인 → 끝"""
+        s = json.loads(json.dumps(s, ensure_ascii=False))
+        s.pop("only_if", None)
+        s["memo"] = "Lv1 — 출석 · 우편함만 받고 종료 (튜토리얼 막아 둠)"
+        rules = s.get("always", {}).get("rules", [])
+        drop_words = ("거래", "ewfw", "Pplhmlze", "지도", "지저성", "집시촌", "선택 대상", "다이아", "숫자판",
+                      "상자", "주문서", "잠금", "AUTO", "소지품")
+        keep = []
+        for r in rules:
+            m = r.get("memo", "")
+            if r.get("after_rule") == "우편함 끝 → 닫기" and "메뉴판 열려 있음" not in m:
+                continue            # (메뉴판 닫기는 남김 — 우편함 닫은 뒤 메뉴판이 남아 있으면 ≡가 안 보여서)
+            if any(w in m for w in drop_words) and "게임을 종료" not in m:
+                continue
+            keep.append(r)
+        close = None
+        for r in rules:
+            if "클라이언트 X" in r.get("memo", "") and r.get("target"):
+                close = json.loads(json.dumps(r, ensure_ascii=False))
+                break
+        menu = next((r for r in rules if r.get("memo") == "메뉴(≡) 열기" and r.get("when")), None)
+        if close and menu:
+            close["memo"] = "Lv1: 우편함 끝 → 클라이언트 X (출석·우편만)"
+            close["when"] = json.loads(json.dumps(menu["when"], ensure_ascii=False))     # 게임 기본 화면 (≡ 보임)
+            close["unless"] = [u for u in menu.get("unless", []) if isinstance(u, dict)]
+            close["after_rule"] = "우편함 끝 → 닫기"
+            close["after_gap"] = 2.5
+            close["cooldown"] = 4
+            close["max_fires"] = 3
+            keep.append(close)
+        s.setdefault("always", {})["rules"] = keep
+        try:
+            with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                f.write(time.strftime("%H:%M:%S ") + f"Lv1 캐릭터 → 출석·우편함만 받고 종료 (튜토리얼 막아 둠, 규칙 {len(keep)}개)\n")
+        except Exception:
+            pass
+        return s
+
     def _run_step(self, s, templates, cfg, acc):
         t = s["type"]
-        if (TUTORIAL_BLOCKED and cfg.get("acc_source") == "csv"
-                and ((s.get("only_if") == "create" and getattr(self, "_create", False))
-                     or (s.get("only_if") == "lv1" and not getattr(self, "_lv80", False)))):
-            return "lv1_block"       # 튜토리얼 막아 둠 → 이 계정은 건너뜀
+        if TUTORIAL_BLOCKED and cfg.get("acc_source") == "csv":
+            if s.get("only_if") == "create" and getattr(self, "_create", False):
+                return "lv1_block"       # 캐릭터 없음 → 새로 만들기(튜토리얼)는 막아 둠 → 이 계정은 건너뜀
+            if s.get("only_if") == "lv1" and not getattr(self, "_lv80", False):
+                return True              # Lv1 튜토리얼 단계는 건너뜀 (Lv1은 출석·우편만 하고 끔)
+            if (t == "smart" and s.get("only_if") == "lv80" and not getattr(self, "_lv80", False)
+                    and not getattr(self, "_create", False)):
+                s = self._lv1_mail_only(s)       # Lv1: 시나리오2 규칙 중 출석·우편함만 + 우편함 끝나면 게임 끄기
+                t = s["type"]
         if s.get("only_if") == "create" and not getattr(self, "_create", False):
             return True          # 캐릭터가 이미 있음 → 캐릭터 만들기 단계 건너뜀
         if s.get("detect_lv80") and getattr(self, "_create", False):
