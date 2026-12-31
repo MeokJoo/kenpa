@@ -601,6 +601,8 @@ class TowerRevive(Revive):
         self.to_key, self.to_n = None, 0      # 시간초과: 어떤 화면 몇 번째
         self.reset_req = False                # True → 바깥에서 처음부터 다시
         self.r_retry = 0                      # 경험치 복구 다시 한 횟수 (복구는 꼭 해야 함)
+        self.npc_miss = 0                     # NPC 버튼 눌렀는데 목록이 안 열린 횟수
+        self.npc_esc = 0                      # 그래서 ESC 누른 횟수
 
     def not_mine(self, f, s, t):
         return False
@@ -678,6 +680,26 @@ class TowerRevive(Revive):
         return s
 
     def _s_town(self, f, t, stay):
+        # NPC 버튼을 4번 눌러도 NPC 목록이 안 열림 → 뭔가 덮고 있음: 사진 저장 · ESC → 3번째면 처음부터 다시
+        if self.stage == "travel" and self.npc_miss >= 4 and t >= self.t_wait:
+            self.npc_miss = 0
+            self.npc_esc += 1
+            self.io.shot("NPC목록안열림")
+            if self.npc_esc >= 3:
+                self.npc_esc = 0
+                self.io.log("⚠ NPC 버튼을 눌러도 목록이 계속 안 열림 (ESC 2번 해도 그대로) → 처음부터 다시")
+                self.reset_req = True
+                return
+            self.io.log(f"⚠ NPC 버튼을 4번 눌러도 NPC 목록이 안 열림 → ESC로 덮은 창 닫고 다시 ({self.npc_esc}번째, 화면은 막힘기록에 저장)")
+            self.io.esc()
+            self.t_wait = t + 3
+            return
+        before = self.t_click.get("npc")
+        self._s_town_body(f, t, stay)
+        if self.stage == "travel" and self.t_click.get("npc") != before:
+            self.npc_miss += 1
+
+    def _s_town_body(self, f, t, stay):
         if self.stage == "heal" and self.buy == "no" and self.e.potion_low(f):
             self.buy = "need"
             self.io.log("🧪 물약이 10개 아래 → 잡화상인에서 1000개 사기")
@@ -715,6 +737,7 @@ class TowerRevive(Revive):
         super()._s_town(f, t, stay)
 
     def _s_npc(self, f, t, stay):
+        self.npc_miss = self.npc_esc = 0      # NPC 목록 열림 → 정상
         if self.buy in ("need", "npc") and self.stage == "heal":
             if stay < 0.8 or t < self.t_wait:
                 return
