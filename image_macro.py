@@ -43,7 +43,10 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "150.2"
+APP_VERSION = "150.3"
+# 은기사 마을까지 가는 튜토리얼(새 캐릭터·Lv1)은 게임이 바뀌어서(에스카로스 행정지구 시작) 임시로 막아 둠
+#  → 시나리오2만: Lv1 계정·캐릭터 없는 계정은 건너뛰고, 시나리오2가 끝나도 새 계정 만들기(시나리오1)로 안 넘어감
+TUTORIAL_BLOCKED = True
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -4757,6 +4760,10 @@ class ImageMacroApp:
 
     def _run_step(self, s, templates, cfg, acc):
         t = s["type"]
+        if (TUTORIAL_BLOCKED and cfg.get("acc_source") == "csv"
+                and ((s.get("only_if") == "create" and getattr(self, "_create", False))
+                     or (s.get("only_if") == "lv1" and not getattr(self, "_lv80", False)))):
+            return "lv1_block"       # 튜토리얼 막아 둠 → 이 계정은 건너뜀
         if s.get("only_if") == "create" and not getattr(self, "_create", False):
             return True          # 캐릭터가 이미 있음 → 캐릭터 만들기 단계 건너뜀
         if s.get("detect_lv80") and getattr(self, "_create", False):
@@ -8853,14 +8860,17 @@ class ImageMacroApp:
                     except Exception:
                         _s2_wait = False
                     self._force_no = _fk
-                if (cfg.get("acc_source") != "csv" and getattr(self, "_chain_on", True)
+                if TUTORIAL_BLOCKED and cfg.get("acc_source") != "csv" and loop == 1:
+                    _s2_wait = True          # 튜토리얼 막아 둠 → 시나리오1(새 계정 만들기)은 안 하고 시나리오2로
+                if (cfg.get("acc_source") != "csv" and (getattr(self, "_chain_on", True) or TUTORIAL_BLOCKED)
                         and (_s2_wait or (getattr(self, "_chain_mode", "") == "s1"
                                           and game_day_start() != getattr(self, "_chain_day", None)))):
                     # 시나리오2에서 넘어온 새 계정 만들기 중 → 05시 지남 → 다시 시나리오2 (기존 계정 다이아)
                     self._chain_next = "s2"
                     try:
                         with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                            f.write(time.strftime("%H:%M:%S ") + ("🔁 오늘 할 시나리오2 계정이 남아 있음 → 새 계정 만들기 멈추고 시나리오2(기존 계정 다이아)로"
+                            f.write(time.strftime("%H:%M:%S ") + (("⏭ 새 계정 만들기(튜토리얼)는 막아 둠 → 시나리오2(기존 계정 다이아)로" if TUTORIAL_BLOCKED else
+                                                                   "🔁 오늘 할 시나리오2 계정이 남아 있음 → 새 계정 만들기 멈추고 시나리오2(기존 계정 다이아)로")
                                                                   if _s2_wait else "🌅 05시 지남 → 시나리오2(기존 계정 다이아)로 돌아감") + "\n")
                     except Exception:
                         pass
@@ -8892,7 +8902,7 @@ class ImageMacroApp:
                     self._queue_day = _day
                     if not acc_queue:
                         acc_queue = self._load_acc_queue()      # 그 사이 새로 생긴 계정이 있으면 이어서
-                    if not acc_queue and getattr(self, "_chain_on", True):
+                    if not acc_queue and getattr(self, "_chain_on", True) and not TUTORIAL_BLOCKED:
                         # 오늘 할 계정 다 끝냄 → 시나리오1(새 계정 만들기)로 넘어감 (05시 되면 다시 시나리오2)
                         self._chain_next = "s1"
                         self._chain_day = _day
@@ -9054,7 +9064,7 @@ class ImageMacroApp:
                         # 실패해도 멈추지 않고 다음 단계로
                         self.ui(lambda i=i, r=r: self.set_status(f"⚠ {i + 1}단계 건너뜀: {r}"[:120], "#ffeaa7"))
                         r = True
-                    if r is not True and r != "retry" and r != "stuck_next":
+                    if r is not True and r not in ("retry", "stuck_next", "lv1_block"):
                         # 단계 실패 순간 화면도 막힘기록에 저장
                         try:
                             with mss.mss() as _sc:
@@ -9063,6 +9073,15 @@ class ImageMacroApp:
                                              os.path.join(BASE_DIR, "실행기록.txt"))
                         except Exception:
                             pass
+                    if r == "lv1_block":
+                        self._close_new_client()
+                        result = "Lv1·캐릭터 없음 → 튜토리얼 막아 둠 (건너뜀)"
+                        try:
+                            with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
+                                f.write(time.strftime("%H:%M:%S ") + f"⏭ {acc.get('id')}: Lv1(또는 캐릭터 없음) → 튜토리얼은 막아 둠 → 게임 끄고 다음 계정\n")
+                        except Exception:
+                            pass
+                        break
                     if r == "stuck_next":
                         result = f"{i + 1}단계에서 2분 넘게 막힘 → 게임 끄고 다음 계정 (막힘기록 폴더 참고)"
                         if cfg.get("acc_source") != "csv":
