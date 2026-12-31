@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "150.1"
+APP_VERSION = "150.2"
 AUTO_HOLD = 2.5      # AUTO 불빛이 깜빡여도 이 시간 안에 한 번이라도 켜져 보였으면 '켜짐'
 S2_LOG_CSV = os.path.join(BASE_DIR, "시나리오2_기록.csv")
 # 접속기 기준 그림이 '접속기를 화면 왼쪽 위(0,0)에 뒀을 때' 있던 자리 → 접속기를 옮겨도 좌표 클릭이 따라감
@@ -8841,13 +8841,27 @@ class ImageMacroApp:
                 if cfg["repeat"] and loop > cfg["repeat"]:
                     break
                 first = loop == 1 and from_index > 0
-                if (cfg.get("acc_source") != "csv" and getattr(self, "_chain_mode", "") == "s1"
-                        and getattr(self, "_chain_on", True) and game_day_start() != getattr(self, "_chain_day", None)):
+                _s2_wait = False
+                if (cfg.get("acc_source") != "csv" and getattr(self, "_chain_on", True)
+                        and (loop == 1 or time.time() - getattr(self, "_s2_chk_t", 0) > 300)):
+                    # 시나리오1(새 계정) 중이라도 오늘 할 시나리오2 계정이 있으면 시나리오2 먼저
+                    # (업데이트·재시작으로 '시나리오2에서 넘어왔다'는 기억이 없어져도 05시 지나면 시나리오2로 돌아가게)
+                    self._s2_chk_t = time.time()
+                    _fk = getattr(self, "_force_no", 0)
+                    try:
+                        _s2_wait = len(self._load_acc_queue()) > 0
+                    except Exception:
+                        _s2_wait = False
+                    self._force_no = _fk
+                if (cfg.get("acc_source") != "csv" and getattr(self, "_chain_on", True)
+                        and (_s2_wait or (getattr(self, "_chain_mode", "") == "s1"
+                                          and game_day_start() != getattr(self, "_chain_day", None)))):
                     # 시나리오2에서 넘어온 새 계정 만들기 중 → 05시 지남 → 다시 시나리오2 (기존 계정 다이아)
                     self._chain_next = "s2"
                     try:
                         with open(os.path.join(BASE_DIR, "실행기록.txt"), "a", encoding="utf-8") as f:
-                            f.write(time.strftime("%H:%M:%S ") + "🌅 05시 지남 → 시나리오2(기존 계정 다이아)로 돌아감\n")
+                            f.write(time.strftime("%H:%M:%S ") + ("🔁 오늘 할 시나리오2 계정이 남아 있음 → 새 계정 만들기 멈추고 시나리오2(기존 계정 다이아)로"
+                                                                  if _s2_wait else "🌅 05시 지남 → 시나리오2(기존 계정 다이아)로 돌아감") + "\n")
                     except Exception:
                         pass
                     break
