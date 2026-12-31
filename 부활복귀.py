@@ -607,6 +607,8 @@ class TowerRevive(Revive):
     def not_mine(self, f, s, t):
         return False
 
+    DEST, TELE = "지배의 탑 정상", "지배의 탑 정상 포탈 C"     # 사냥터 이름 · NPC 목록에서 누를 칸 (기록용)
+
     # ---- 경험치 복구는 꼭: 중간에 안 되면 '넘어가지' 않고 창 닫고 처음(복구 알림)부터 다시 ----
     TOWER_MAX_DIA = 1000      # 한 번 복구에 이보다 많이 들 때만 취소 (그 외엔 무조건 복구)
 
@@ -758,7 +760,7 @@ class TowerRevive(Revive):
         p = self.e.field_npc()
         if p:
             if self._click("tele", p, 6):
-                self.io.log("▶ 지배의 탑 정상 포탈 C")
+                self.io.log(f"▶ {self.TELE}")
                 self.t_try += 1
                 self.t_wait = t + 6
         elif self.t_scroll < 6:
@@ -767,7 +769,7 @@ class TowerRevive(Revive):
             self.t_wait = t + 1.2
         elif self._click("close", P_CLOSE, 2):
             self.io.shot("포탈C없음")
-            self.io.log("⚠ NPC 목록에 '지배의 탑 정상 포탈 C'가 없음 → 1분 뒤 다시")
+            self.io.log(f"⚠ NPC 목록에 '{self.TELE}'가 없음 → 1분 뒤 다시")
             self.t_scroll = 0
             self.t_wait = t + 60
 
@@ -800,7 +802,7 @@ class TowerRevive(Revive):
         if self.stage != "hunt":
             if stay < 1.5:
                 return
-            self.io.log("✅ 지배의 탑 정상 도착 → 그 자리에서 AUTO (걸어가지 않음)")
+            self.io.log(f"✅ {self.DEST} 도착 → 그 자리에서 AUTO (걸어가지 않음)")
             self.stage = "hunt"
             self.buy = "no"
             self.walk_n = 99          # 사냥 자리로 걷기 안 함 (포탈 C 도착한 자리에서 바로 AUTO)
@@ -870,3 +872,49 @@ class TowerRevive(Revive):
         self.io.log(f"   🚶 경유점 {i + 1}/{len(wp)} 이 지도에서 ({dx:+d}, {dy:+d}) 쪽 (점수 {good[i][1]:.2f})"
                     + (" (막힘 → 옆으로)" if self.stuck_n else ""))
         self.io.walk((dx, dy), 1.2)
+
+
+# ===================== 🏝 잊혀진 섬 동쪽 지역 (본케 '악몽') =====================
+# 죽음 → 재시작 → 경험치 복구(꼭) → 물약 → [잊혀진 섬 마을(Safety Zone)] NPC → '동쪽 지역 텔레포터' → 확인 → 도착(Normal Zone) → AUTO
+# 잊혀진 섬이 아닌 마을에서 깨어나면: NPC → '잊혀진 섬 텔레포터'(그림 부_잊섬텔.png 있을 때) → 확인 → 잊혀진 섬 마을 → 위와 같음
+class IsleEye(TowerEye):
+    isle = True          # 마지막으로 본 마을이 잊혀진 섬인지
+
+    def zone(self, g):
+        safe = max(self.score(g, "안전지대", (900, 188, 992, 232))[0],
+                   self.score(g, "잊섬안전", (900, 188, 992, 232))[0] if "잊섬안전" in self.t else 0.0) >= 0.7
+        here = self.score(g, "잊혀진섬", (870, 160, 1005, 225))[0] >= 0.8
+        if here:
+            self.isle = True
+            return "town" if safe else "field"
+        if TowerEye.zone(self, g) == "town":     # 지배의 탑 입구 마을에서 깨어남
+            self.isle = False
+            return "town"
+        return "other"
+
+    def field_npc(self):
+        if self.isle:
+            v, p = self.score(self.g, "잊섬동쪽텔", (20, 110, 320, 480))
+            return p if v >= 0.95 else None
+        if "잊섬텔" in self.t:
+            v, p = self.score(self.g, "잊섬텔", (20, 110, 320, 480))
+            return p if v >= 0.93 else None
+        return None
+
+
+class IsleRevive(TowerRevive):
+    DEST, TELE = "잊혀진 섬 동쪽 지역", "동쪽 지역 텔레포터"
+
+    def _s_npc(self, f, t, stay):
+        self.TELE = "동쪽 지역 텔레포터" if self.e.isle else "잊혀진 섬 텔레포터"
+        super()._s_npc(f, t, stay)
+
+    def _s_town(self, f, t, stay):
+        # 잊혀진 섬이 아닌 마을 + '잊혀진 섬 텔레포터' 그림이 아직 없음 → 누르지 않고 알림 (1분마다 다시 봄)
+        if self.stage == "travel" and not self.e.isle and "잊섬텔" not in self.e.t:
+            if t >= self.t_wait:
+                self.io.shot("잊섬아닌마을")
+                self.io.log("⚠ 잊혀진 섬이 아닌 마을에서 깨어남 · '잊혀진 섬 텔레포터' 그림이 아직 없음 → 직접 잊혀진 섬으로 옮겨 주세요 (1분마다 다시 봄)")
+                self.t_wait = t + 60
+            return
+        super()._s_town(f, t, stay)

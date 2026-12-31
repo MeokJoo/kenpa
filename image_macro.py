@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "150.5"
+APP_VERSION = "150.6"
 # 은기사 마을까지 가는 튜토리얼(새 캐릭터·Lv1)은 게임이 바뀌어서(에스카로스 행정지구 시작) 임시로 막아 둠
 #  → 시나리오2만: Lv1 계정·캐릭터 없는 계정은 건너뛰고, 시나리오2가 끝나도 새 계정 만들기(시나리오1)로 안 넘어감
 TUTORIAL_BLOCKED = True
@@ -1512,7 +1512,8 @@ class ImageMacroApp:
         ttk.Button(sf3a, style="Small.TButton", text="🏦 통장 계정", command=self._ask_recv_account).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="🗡 본케 계정", command=self._ask_hunt_account).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="🗡 본케 사냥", command=self.start_hunt).pack(side="left", padx=1)
-        ttk.Button(sf3b, style="Small.TButton", text="🗼 탑 사냥", command=self.start_tower).pack(side="left", padx=1)
+        ttk.Button(sf3b, style="Small.TButton", text="🗼 탑 사냥", command=lambda: self.start_tower("탑")).pack(side="left", padx=1)
+        ttk.Button(sf3b, style="Small.TButton", text="🏝 잊섬 사냥", command=lambda: self.start_tower("잊섬")).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="⚒ 강화 상자", command=self._ask_enh_box).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="⚒ 강화", command=self.start_enhance).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="💀 부활 복귀", command=self.start_revive).pack(side="left", padx=1)
@@ -6836,7 +6837,22 @@ class ImageMacroApp:
             log("✅ 본케 접속됨 → 사냥터로 이동")
         return True
 
-    def start_tower(self):
+    def _tower_spot(self, spot=None):
+        """사냥터: '탑'(지배의 탑 정상) / '잊섬'(잊혀진 섬 동쪽) · 고르면 파일에 남겨서 업데이트로 다시 켜져도 같은 곳"""
+        f = os.path.join(BASE_DIR, "사냥터.txt")
+        if spot:
+            try:
+                open(f, "w", encoding="utf-8").write(spot)
+            except Exception:
+                pass
+            return spot
+        try:
+            return open(f, encoding="utf-8").read().strip() or "탑"
+        except Exception:
+            return "탑"
+
+    def start_tower(self, spot=None):
+        spot = self._tower_spot(spot)
         if self.running:
             self.set_status("다른 작업이 돌고 있어요 → 정지(F8) 후 다시", "#ff7675")
             return
@@ -6847,18 +6863,21 @@ class ImageMacroApp:
         self.stop_flag.clear()
         self.running = True
         self._hunting = self._reviving = self._towering = True
-        self.set_status("🗼 지배의 탑 사냥 시작 (F8 정지)", "#55efc4")
+        self.set_status(("🏝 잊혀진 섬 동쪽" if spot == "잊섬" else "🗼 지배의 탑") + " 사냥 시작 (F8 정지)", "#55efc4")
         threading.Thread(target=self._tower_run, daemon=True).start()
 
     def _tower_run(self):
         """본케(악몽) 지배의 탑: 접속 끊기면 재접속 → 죽으면 재시작·복구·물약 → 포탈 C → 정상 → 걸어가서 AUTO (F8까지)"""
         log = self._srv_log
         try:
-            from 부활복귀 import TowerEye, TowerRevive, Eye, P_JOY
+            from 부활복귀 import TowerEye, TowerRevive, IsleEye, IsleRevive, Eye, P_JOY
             u = ctypes.windll.user32
             app = self
             acc = self._hunt_account()
-            eye = TowerEye(IMG_DIR)
+            isle = self._tower_spot() == "잊섬"
+            spot_name = "잊혀진 섬 동쪽" if isle else "지배의 탑"
+            eye = IsleEye(IMG_DIR) if isle else TowerEye(IMG_DIR)
+            TowerRevive = IsleRevive if isle else TowerRevive
             area = {}
             last = {"st": "", "img": None}
 
@@ -6992,7 +7011,7 @@ class ImageMacroApp:
             io = IO()
             rv = TowerRevive(eye, io)
             rv.stage = "recover"
-            log("🗼 지배의 탑 사냥 시작: 악몽 창 (F8 누를 때까지)")
+            log(("🏝 " if isle else "🗼 ") + f"{spot_name} 사냥 시작: 악몽 창 (F8 누를 때까지)")
             prog = {"t": time.time(), "scr": "-", "beat": time.time(), "noimg": None, "other": None, "said": set()}
             me_tid = threading.get_ident()
             run_id = object()
@@ -7104,7 +7123,7 @@ class ImageMacroApp:
                     beat(img)
                     if not self._wait(0.8):
                         break
-            log(f"■ 지배의 탑 사냥 멈춤 (죽음 {rv.death_total}번, 복구 다이아 {rv.dia}개)")
+            log(f"■ {spot_name} 사냥 멈춤 (죽음 {rv.death_total}번, 복구 다이아 {rv.dia}개)")
         except Exception as e:
             log(f"⚠ 지배의 탑 오류: {e}"[:300])
         finally:
