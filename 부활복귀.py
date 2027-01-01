@@ -704,13 +704,20 @@ class TowerRevive(Revive):
             self.io.esc()
             self.t_wait = t + 3
             return
-        # 샀다고 했는데 물약 칸이 아직 10개 아래 → 실제로 못 산 것 (창이 가려져 클릭이 빗나감 등) → 2번까지 다시 사기
-        if self.stage == "heal" and self.buy == "done" and stay >= 2 and self.e.potion_low(f):
+        # 샀다고 했는데 물약 칸이 아직 10개 아래 → 실제로 못 산 것 → 출발 전에 확인하고 2번까지 다시 사기
+        if self.stage == "heal" and self.buy == "done" and not getattr(self, "buy_ok", False):
+            if stay < 1.5:
+                return
             n = getattr(self, "buy_retry", 0)
-            if n < 2:
+            if self.e.potion_low(f) and n < 2:
                 self.buy_retry = n + 1
                 self.buy = "need"
-                self.io.log(f"⚠ 물약을 샀는데 물약 칸이 아직 10개 아래 → 다시 사기 ({n + 1}번째)")
+                self.io.shot("물약못삼")
+                self.io.log(f"⚠ 물약을 샀는데 물약 칸이 아직 10개 아래 → 다시 사기 ({n + 1}번째, 화면은 막힘기록에 저장)")
+            else:
+                self.buy_ok = True
+                if self.e.potion_low(f):
+                    self.io.log("⚠ 물약을 3번 사도 물약 칸이 10개 아래 → 그냥 출발 (상점 화면은 막힘기록에 저장)")
         before = self.t_click.get("npc")
         self._s_town_body(f, t, stay)
         if self.stage == "travel" and self.t_click.get("npc") != before:
@@ -808,6 +815,12 @@ class TowerRevive(Revive):
         time.sleep(0.8)
         self.io.click((911, 516))            # 모두 구매
         time.sleep(1.5)
+        try:
+            im = self.io.grab()                  # 실제로 샀는지 확인용 (지금 화면)
+            if im is not None:
+                self.io.shot_img("상점_구매누른뒤", im)
+        except Exception:
+            pass
         self.io.log("✅ 강력 체력 회복제 1000개 구매")
         self.buy = "done"
         self._click("close", (982, 34), 2)
@@ -825,6 +838,7 @@ class TowerRevive(Revive):
             self.stage = "hunt"
             self.buy = "no"
             self.buy_retry = 0
+            self.buy_ok = False
             self.walk_n = 99          # 사냥 자리로 걷기 안 함 (포탈 C 도착한 자리에서 바로 AUTO)
             self.wp_i = -1
             self.last_pt = None
