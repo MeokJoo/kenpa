@@ -617,7 +617,7 @@ class TowerRevive(Revive):
             self.io.log("▶ '게임을 종료 하시겠습니까?' → 취소 (끄지 않음)")
 
     # ---- 경험치 복구는 꼭: 중간에 안 되면 '넘어가지' 않고 창 닫고 처음(복구 알림)부터 다시 ----
-    TOWER_MAX_DIA = 1000      # 한 번 복구에 이보다 많이 들 때만 취소 (그 외엔 무조건 복구)
+    TOWER_MAX_DIA = 10 ** 9   # 다이아 한도 없음 — 얼마가 들든 무조건 복구 (1/1 요청: 다이아 넘쳐서 계속 복구)
 
     def _reset_recover(self):
         super()._reset_recover()
@@ -703,6 +703,13 @@ class TowerRevive(Revive):
             self.io.esc()
             self.t_wait = t + 3
             return
+        # 샀다고 했는데 물약 칸이 아직 10개 아래 → 실제로 못 산 것 (창이 가려져 클릭이 빗나감 등) → 2번까지 다시 사기
+        if self.stage == "heal" and self.buy == "done" and stay >= 2 and self.e.potion_low(f):
+            n = getattr(self, "buy_retry", 0)
+            if n < 2:
+                self.buy_retry = n + 1
+                self.buy = "need"
+                self.io.log(f"⚠ 물약을 샀는데 물약 칸이 아직 10개 아래 → 다시 사기 ({n + 1}번째)")
         before = self.t_click.get("npc")
         self._s_town_body(f, t, stay)
         if self.stage == "travel" and self.t_click.get("npc") != before:
@@ -812,6 +819,7 @@ class TowerRevive(Revive):
             self.io.log(f"✅ {self.DEST} 도착 → 그 자리에서 AUTO (걸어가지 않음)")
             self.stage = "hunt"
             self.buy = "no"
+            self.buy_retry = 0
             self.walk_n = 99          # 사냥 자리로 걷기 안 함 (포탈 C 도착한 자리에서 바로 AUTO)
             self.wp_i = -1
             self.last_pt = None
