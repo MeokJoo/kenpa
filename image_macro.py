@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "151.5"
+APP_VERSION = "151.6"
 # 은기사 마을까지 가는 튜토리얼(새 캐릭터·Lv1)은 게임이 바뀌어서(에스카로스 행정지구 시작) 임시로 막아 둠
 #  → 시나리오2만: Lv1 계정·캐릭터 없는 계정은 건너뛰고, 시나리오2가 끝나도 새 계정 만들기(시나리오1)로 안 넘어감
 TUTORIAL_BLOCKED = True
@@ -1514,6 +1514,7 @@ class ImageMacroApp:
         ttk.Button(sf3b, style="Small.TButton", text="🗡 본케 사냥", command=self.start_hunt).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="🗼 탑 사냥", command=lambda: self.start_tower("탑")).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="🏝 잊섬 사냥", command=lambda: self.start_tower("잊섬")).pack(side="left", padx=1)
+        ttk.Button(sf3b, style="Small.TButton", text="👹 그림자 신전", command=lambda: self.start_tower("마족")).pack(side="left", padx=1)
         self.sub_btn = ttk.Button(sf3b, style="Small.TButton", text="⚔ 부케 " + ("켬" if self._sub_on() else "끔"), command=self._sub_toggle)
         self.sub_btn.pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="⚒ 강화 상자", command=self._ask_enh_box).pack(side="left", padx=1)
@@ -6866,21 +6867,23 @@ class ImageMacroApp:
         self.stop_flag.clear()
         self.running = True
         self._hunting = self._reviving = self._towering = True
-        self.set_status(("🏝 잊혀진 섬 동쪽" if spot == "잊섬" else "🗼 지배의 탑") + " 사냥 시작 (F8 정지)", "#55efc4")
+        self.set_status({"잊섬": "🏝 잊혀진 섬 동쪽", "마족": "👹 그림자 신전 입구"}.get(spot, "🗼 지배의 탑") + " 사냥 시작 (F8 정지)", "#55efc4")
         threading.Thread(target=self._tower_run, daemon=True).start()
 
     def _tower_run(self):
         """본케(악몽) 지배의 탑: 접속 끊기면 재접속 → 죽으면 재시작·복구·물약 → 포탈 C → 정상 → 걸어가서 AUTO (F8까지)"""
         log = self._srv_log
         try:
-            from 부활복귀 import TowerEye, TowerRevive, IsleEye, IsleRevive, RastaEye, RastaRevive, Eye, P_JOY
+            from 부활복귀 import TowerEye, TowerRevive, IsleEye, IsleRevive, RastaEye, RastaRevive, ShadowEye, ShadowRevive, Eye, P_JOY
             u = ctypes.windll.user32
             app = self
             acc = self._hunt_account()
-            isle = self._tower_spot() == "잊섬"
-            spot_name = "잊혀진 섬 동쪽" if isle else "지배의 탑"
-            eye = IsleEye(IMG_DIR) if isle else TowerEye(IMG_DIR)
-            TowerRevive = IsleRevive if isle else TowerRevive
+            spot = self._tower_spot()
+            isle = spot == "잊섬"
+            shadow = spot == "마족"
+            spot_name = "잊혀진 섬 동쪽" if isle else "그림자 신전 입구" if shadow else "지배의 탑"
+            eye = IsleEye(IMG_DIR) if isle else ShadowEye(IMG_DIR) if shadow else TowerEye(IMG_DIR)
+            TowerRevive = IsleRevive if isle else ShadowRevive if shadow else TowerRevive
             area = {}
             last = {"st": "", "img": None}
 
@@ -7088,7 +7091,7 @@ class ImageMacroApp:
                     app._last_login_hwnd = main_h
                     if sub_scan["hs"] and main_h:
                         top(main_h)               # 본케 창을 다시 맨 위로
-            log(("🏝 " if isle else "🗼 ") + f"{spot_name} 사냥 시작: 악몽 창 (F8 누를 때까지)")
+            log(("🏝 " if isle else "👹 " if shadow else "🗼 ") + f"{spot_name} 사냥 시작: 악몽 창 (F8 누를 때까지)")
             prog = {"t": time.time(), "scr": "-", "beat": time.time(), "noimg": None, "other": None, "said": set()}
             me_tid = threading.get_ident()
             run_id = object()

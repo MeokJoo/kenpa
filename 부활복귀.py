@@ -1022,3 +1022,29 @@ class RastaEye(TowerEye):
 
 class RastaRevive(TowerRevive):
     DEST, TELE = "라스타바드 중앙 광장", "중앙 광장 텔레포터"
+
+
+# ===================== 👹 본케: 마족들의 땅 → 그림자 신전 입구 =====================
+# 죽으면 마족들의 땅(Safety Zone)에서 깨어남 → 복구(꼭) → 물약 → NPC → '그림자 신전 텔레포터 A' → 확인 → 그림자 신전 입구(Normal Zone) → AUTO
+class ShadowEye(TowerEye):
+    def screen(self, f):
+        self.f = f
+        return super().screen(f)
+
+    _safe_blue = IsleEye._safe_blue
+
+    def zone(self, g):
+        safe = self._safe_blue()
+        if safe and self.score(g, "마족땅", (870, 160, 1010, 225))[0] >= 0.58:
+            return "town"
+        if not safe and self.score(g, "그림자입구", (870, 160, 1010, 225))[0] >= 0.6:
+            return "field"
+        return "other"
+
+    def field_npc(self):
+        v, p = self.score(self.g, "그림자A텔", (20, 110, 320, 480))
+        return p if v >= 0.85 else None          # 그림자 신전 텔레포터 A 칸 1.0 · 다른 칸 0.5 아래
+
+
+class ShadowRevive(TowerRevive):
+    DEST, TELE = "그림자 신전 입구", "그림자 신전 텔레포터 A"
