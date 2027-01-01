@@ -284,6 +284,7 @@ class Revive:
             self.dead = True
             self.death_total += 1
             self.deaths.append(t)
+            self.dead_t = t
             while self.deaths and t - self.deaths[0] > DEATH_SPAN:
                 self.deaths.popleft()
             self.io.log(f"💀 죽음 {self.death_total}번째 (최근 10분 {len(self.deaths)}번) → 재시작")
@@ -815,6 +816,10 @@ class TowerRevive(Revive):
     def _s_field(self, f, t, stay):
         if self.stage != "hunt":
             if stay < 1.5:
+                return
+            if t - getattr(self, "dead_t", -1e9) < 30:
+                # 죽고 '재시작' 누른 직후엔 잠깐 사냥터 화면이 그대로 보임 → 도착으로 착각하지 않고 마을로 옮겨질 때까지 기다림
+                self.io.status("💀 재시작 → 마을로 옮겨지는 중")
                 return
             self.io.log(f"✅ {self.DEST} 도착 → 그 자리에서 AUTO (걸어가지 않음)")
             self.stage = "hunt"
