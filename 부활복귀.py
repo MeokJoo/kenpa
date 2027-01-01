@@ -815,12 +815,22 @@ class TowerRevive(Revive):
         time.sleep(0.8)
         self.io.click((911, 516))            # 모두 구매
         time.sleep(1.5)
-        try:
-            im = self.io.grab()                  # 실제로 샀는지 확인용 (지금 화면)
-            if im is not None:
-                self.io.shot_img("상점_구매누른뒤", im)
-        except Exception:
-            pass
+        # '구매 하겠습니까?' 확인 창 → 확인 (잊혀진 섬 잡화상인은 이 창이 뜸 · 안 누르면 못 삼)
+        for _ in range(3):
+            try:
+                im = self.io.grab()
+            except Exception:
+                im = None
+            if im is None:
+                break
+            gi = cv2.cvtColor(Eye.norm(im), cv2.COLOR_BGR2GRAY)
+            if "구매문구" in self.e.t and self.e.score(gi, "구매문구", (380, 340, 660, 420))[0] >= 0.8:
+                self.io.click((599, 471))
+                self.io.log("▶ '구매 하겠습니까?' → 확인")
+                time.sleep(1.5)
+                continue
+            self.io.shot_img("상점_구매누른뒤", im)      # 실제로 샀는지 확인용 (지금 화면)
+            break
         self.io.log("✅ 강력 체력 회복제 1000개 구매")
         self.buy = "done"
         self._click("close", (982, 34), 2)
