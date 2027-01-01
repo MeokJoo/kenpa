@@ -893,7 +893,7 @@ class IsleEye(TowerEye):
                    self.score(g, "잊섬안전", (900, 188, 992, 232))[0] if "잊섬안전" in self.t else 0.0) >= 0.7
         here = self.score(g, "잊혀진섬", (870, 160, 1005, 225))[0] >= 0.58     # 글자 뒤 배경·창 크기 따라 0.62~1.0 (탑 화면은 0.4 아래)
         if here:
-            if safe and self.score(g, "대기마을", (870, 160, 1010, 225))[0] >= 0.8:
+            if safe and self.score(g, "대기마을", (870, 160, 1010, 225))[0] >= 0.6:     # 대기 마을 0.87 · 다른 곳 0.3 아래
                 self.isle = False             # 잊혀진 섬 '대기 마을' (죽으면 여기) → 잊혀진 섬 텔레포터부터
                 return "town"
             self.isle = True
@@ -933,6 +933,12 @@ class IsleRevive(TowerRevive):
 
     def _s_npc(self, f, t, stay):
         self.TELE = "동쪽 지역 텔레포터" if self.e.isle else "잊혀진 섬 텔레포터"
+        # 물약 사러 NPC 목록을 열었는데 8초 동안 잡화상인이 없음 (대기 마을 등) → 여기선 안 사고 잊혀진 섬 마을 가서 삼
+        if self.stage == "heal" and self.buy in ("need", "npc") and stay >= 8 and not self.e.shop_npc():
+            self.buy = "later"
+            self.io.log("🧪 이 마을 NPC 목록엔 잡화상인이 없음 → 물약은 잊혀진 섬 마을에 가서 1000개 사기")
+            self._click("close", P_CLOSE, 2)
+            return
         super()._s_npc(f, t, stay)
 
     def _s_town(self, f, t, stay):
