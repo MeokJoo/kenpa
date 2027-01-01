@@ -949,7 +949,7 @@ class IsleRevive(TowerRevive):
             self.io.log("🧪 물약이 10개 아래 → 대기 마을엔 잡화상인이 없어서 잊혀진 섬 마을에 가서 1000개 사기")
         if self.stage == "travel" and self.e.isle and self.buy == "later":
             self.buy = "need"
-            self.stage, self.heal_t = "heal", None
+            self.stage, self.heal_t = "heal", t - HP_WAIT_MAX      # HP는 대기 마을에서 이미 5분 기다렸음 → 사고 바로 출발
             self.io.log("🧪 잊혀진 섬 마을 도착 → 잡화상인에서 물약 1000개 사기")
             return
         if self.stage == "travel" and not self.e.isle and "잊섬텔" not in self.e.t:
