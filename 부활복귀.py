@@ -1011,7 +1011,7 @@ class RastaEye(TowerEye):
         safe = self._safe_blue()
         if safe and self.score(g, "침묵의동굴", (870, 160, 1010, 225))[0] >= 0.58:
             return "town"
-        if not safe and self.score(g, "중앙광장", (870, 160, 1010, 225))[0] >= 0.5:      # 배경 따라 점수가 떨어져 도착을 못 알아봄(AUTO 안 누름) → 0.5 · 텔레포트 뒤엔 이곳뿐
+        if not safe and self.score(g, "중앙광장", (870, 160, 1010, 225))[0] >= 0.68:     # 중앙 광장 0.9~1.0 · 다른 사냥터 지역 이름 0.61 아래
             return "field"
         return "other"
 
