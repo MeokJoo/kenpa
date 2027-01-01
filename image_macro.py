@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "151.4"
+APP_VERSION = "151.5"
 # 은기사 마을까지 가는 튜토리얼(새 캐릭터·Lv1)은 게임이 바뀌어서(에스카로스 행정지구 시작) 임시로 막아 둠
 #  → 시나리오2만: Lv1 계정·캐릭터 없는 계정은 건너뛰고, 시나리오2가 끝나도 새 계정 만들기(시나리오1)로 안 넘어감
 TUTORIAL_BLOCKED = True
@@ -1514,6 +1514,8 @@ class ImageMacroApp:
         ttk.Button(sf3b, style="Small.TButton", text="🗡 본케 사냥", command=self.start_hunt).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="🗼 탑 사냥", command=lambda: self.start_tower("탑")).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="🏝 잊섬 사냥", command=lambda: self.start_tower("잊섬")).pack(side="left", padx=1)
+        self.sub_btn = ttk.Button(sf3b, style="Small.TButton", text="⚔ 부케 " + ("켬" if self._sub_on() else "끔"), command=self._sub_toggle)
+        self.sub_btn.pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="⚒ 강화 상자", command=self._ask_enh_box).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="⚒ 강화", command=self.start_enhance).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="💀 부활 복귀", command=self.start_revive).pack(side="left", padx=1)
@@ -6871,7 +6873,7 @@ class ImageMacroApp:
         """본케(악몽) 지배의 탑: 접속 끊기면 재접속 → 죽으면 재시작·복구·물약 → 포탈 C → 정상 → 걸어가서 AUTO (F8까지)"""
         log = self._srv_log
         try:
-            from 부활복귀 import TowerEye, TowerRevive, IsleEye, IsleRevive, Eye, P_JOY
+            from 부활복귀 import TowerEye, TowerRevive, IsleEye, IsleRevive, RastaEye, RastaRevive, Eye, P_JOY
             u = ctypes.windll.user32
             app = self
             acc = self._hunt_account()
@@ -7012,6 +7014,80 @@ class ImageMacroApp:
             io = IO()
             rv = TowerRevive(eye, io)
             rv.stage = "recover"
+
+            # ⚔ 부케 2개: 같은 루프에서 본케 다음에 한 창씩 (창마다 따로 기억)
+            class SubIO(IO):
+                def __init__(self, n):
+                    self.n = n
+
+                def key5(self):
+                    return False                  # 부케는 시간 충전석(Q) 안 누름
+
+                def log(self, m):
+                    log(f"[부케{self.n}] {m}")
+
+                def status(self, m):
+                    pass
+
+                def shot_img(self, name, im):
+                    IO.shot_img(self, f"부케{self.n}_{name}", im)
+
+                def shot(self, name):
+                    im = sub_last.get(self.n)
+                    if im is not None:
+                        IO.shot_img(self, f"부케{self.n}_{name}", im)
+
+            subs = {}                              # hwnd → {"n", "eye", "io", "rv"}
+            sub_last = {}
+            sub_scan = {"t": 0.0, "hs": []}
+            app._hunt_tops = set()
+
+            def top(h):
+                try:
+                    u.SetWindowPos(h, -1, 0, 0, 0, 0, 0x0013)     # 항상 위 (읽고 누르는 동안 안 가려지게)
+                    app._hunt_tops.add(h)
+                except Exception:
+                    pass
+
+            def sub_tick(sc):
+                if not app._sub_on():
+                    return
+                if time.time() - sub_scan["t"] > 30:
+                    sub_scan["t"] = time.time()
+                    hs = app._sub_hwnds()
+                    if hs != sub_scan["hs"]:
+                        log(f"⚔ 부케 창 {len(hs)}개 찾음 → 라스타바드 중앙 광장 사냥")
+                    sub_scan["hs"] = hs
+                    for h in hs:
+                        if app._sub_fit(h):
+                            log("⚔ 부케 창이 작아서 800x450으로 키움")
+                main_h = app._last_login_hwnd
+                try:
+                    for i, h in enumerate(sub_scan["hs"]):
+                        if app.stop_flag.is_set() or not u.IsWindow(h):
+                            continue
+                        stt = subs.get(h)
+                        if stt is None:
+                            e2 = RastaEye(IMG_DIR)
+                            io2 = SubIO(i + 1)
+                            r2 = RastaRevive(e2, io2)
+                            r2.stage = "recover"
+                            stt = subs[h] = {"eye": e2, "io": io2, "rv": r2}
+                        app._last_login_hwnd = h
+                        top(h)
+                        time.sleep(0.25)
+                        im = grab(sc)
+                        if im is None:
+                            continue
+                        sub_last[stt["io"].n] = im
+                        stt["rv"].tick(im)
+                        if getattr(stt["rv"], "reset_req", False):
+                            stt["rv"] = RastaRevive(stt["eye"], stt["io"])
+                            stt["rv"].stage = "recover"
+                finally:
+                    app._last_login_hwnd = main_h
+                    if sub_scan["hs"] and main_h:
+                        top(main_h)               # 본케 창을 다시 맨 위로
             log(("🏝 " if isle else "🗼 ") + f"{spot_name} 사냥 시작: 악몽 창 (F8 누를 때까지)")
             prog = {"t": time.time(), "scr": "-", "beat": time.time(), "noimg": None, "other": None, "said": set()}
             me_tid = threading.get_ident()
@@ -7122,6 +7198,7 @@ class ImageMacroApp:
                             rv = TowerRevive(eye, io)
                             rv.stage = "recover"
                     beat(img)
+                    sub_tick(sc)
                     if not self._wait(0.8):
                         break
             log(f"■ {spot_name} 사냥 멈춤 (죽음 {rv.death_total}번, 복구 다이아 {rv.dia}개)")
@@ -7170,15 +7247,83 @@ class ImageMacroApp:
         self._last_login_hwnd = None
 
     def _hunt_untop(self):
-        """사냥 멈출 때 본케 창 '항상 위' 풀기"""
+        """사냥 멈출 때 본케·부케 창 '항상 위' 풀기"""
+        hs = set(getattr(self, "_hunt_tops", set()))
         h = getattr(self, "_hunt_topmost", None)
+        if h:
+            hs.add(h)
         self._hunt_topmost = None
-        if h and sys.platform == "win32":
-            try:
-                import ctypes
-                ctypes.windll.user32.SetWindowPos(h, -2, 0, 0, 0, 0, 0x0013)    # HWND_NOTOPMOST
-            except Exception:
-                pass
+        self._hunt_tops = set()
+        if sys.platform == "win32":
+            for h in hs:
+                try:
+                    import ctypes
+                    ctypes.windll.user32.SetWindowPos(h, -2, 0, 0, 0, 0, 0x0013)    # HWND_NOTOPMOST
+                except Exception:
+                    pass
+
+    # ---------- ⚔ 부케 2개: 침묵의 동굴 → 라스타바드 중앙 광장 (본케 사냥과 같은 루프에서 번갈아) ----------
+    def _sub_on(self):
+        try:
+            return open(os.path.join(BASE_DIR, "부케사냥.txt"), encoding="utf-8").read().strip() == "켬"
+        except Exception:
+            return False
+
+    def _sub_toggle(self):
+        on = not self._sub_on()
+        try:
+            open(os.path.join(BASE_DIR, "부케사냥.txt"), "w", encoding="utf-8").write("켬" if on else "끔")
+        except Exception:
+            pass
+        try:
+            self.sub_btn.config(text="⚔ 부케 " + ("켬" if on else "끔"))
+        except Exception:
+            pass
+        self.set_status("⚔ 부케 2개 라스타바드 중앙 광장 사냥 " + ("켬 → 본케 사냥(탑/잊섬)과 같이 돌아요" if on else "끔"), "#55efc4")
+
+    def _sub_hwnds(self):
+        """본케(제목에 '악몽')가 아닌 리니지M 창들 = 부케 (화면 왼쪽 → 오른쪽 순서)"""
+        if sys.platform != "win32":
+            return []
+        try:
+            import ctypes
+            from ctypes import wintypes
+            u = ctypes.windll.user32
+            found = []
+
+            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+            def cb(h, _l):
+                n = u.GetWindowTextLengthW(h)
+                if n and u.IsWindowVisible(h):
+                    b = ctypes.create_unicode_buffer(n + 1)
+                    u.GetWindowTextW(h, b, n + 1)
+                    if b.value.startswith("리니지M") and "악몽" not in b.value:
+                        r = wintypes.RECT()
+                        u.GetWindowRect(h, ctypes.byref(r))
+                        found.append((r.left, r.top, h))
+                return True
+            u.EnumWindows(cb, 0)
+            return [h for _x, _y, h in sorted(found)][:2]
+        except Exception:
+            return []
+
+    def _sub_fit(self, h):
+        """부케 창이 너무 작으면(게임 화면 가로 760 아래) 800x450으로 키움 · 글자가 작으면 그림을 못 찾음"""
+        try:
+            import ctypes
+            from ctypes import wintypes
+            u = ctypes.windll.user32
+            c, r = wintypes.RECT(), wintypes.RECT()
+            u.GetClientRect(h, ctypes.byref(c))
+            u.GetWindowRect(h, ctypes.byref(r))
+            cw, ch = c.right - c.left, c.bottom - c.top
+            if cw >= 760 or cw <= 0:
+                return False
+            bw, bh = (r.right - r.left) - cw, (r.bottom - r.top) - ch
+            u.SetWindowPos(h, 0, 0, 0, 800 + bw, 450 + bh, 0x0016)      # NOMOVE|NOZORDER|NOACTIVATE
+            return True
+        except Exception:
+            return False
 
     def _hunt_front(self):
         h = getattr(self, "_last_login_hwnd", None)

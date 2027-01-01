@@ -996,3 +996,29 @@ class IsleRevive(TowerRevive):
                 self.t_wait = t + 60
             return
         super()._s_town(f, t, stay)
+
+
+# ===================== ⚔ 부케: 침묵의 동굴 → 라스타바드 중앙 광장 =====================
+# 죽음 → 재시작 → 경험치 복구(꼭) → 물약 → [침묵의 동굴(Safety Zone)] NPC → '중앙 광장 텔레포터' → 확인 → 도착(중앙 광장 Normal Zone) → AUTO
+class RastaEye(TowerEye):
+    def screen(self, f):
+        self.f = f
+        return super().screen(f)
+
+    _safe_blue = IsleEye._safe_blue
+
+    def zone(self, g):
+        safe = self._safe_blue()
+        if safe and self.score(g, "침묵의동굴", (870, 160, 1010, 225))[0] >= 0.58:
+            return "town"
+        if not safe and self.score(g, "중앙광장", (870, 160, 1010, 225))[0] >= 0.75:     # 중앙 광장 0.9~1.0 · 다른 사냥터 0.61 아래
+            return "field"
+        return "other"
+
+    def field_npc(self):
+        v, p = self.score(self.g, "중앙광장텔", (20, 110, 320, 480))
+        return p if v >= 0.85 else None          # 중앙 광장 칸 1.0 · 다른 칸 0.65 아래
+
+
+class RastaRevive(TowerRevive):
+    DEST, TELE = "라스타바드 중앙 광장", "중앙 광장 텔레포터"
