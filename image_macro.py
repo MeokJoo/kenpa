@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "151.6"
+APP_VERSION = "151.7"
 # 은기사 마을까지 가는 튜토리얼(새 캐릭터·Lv1)은 게임이 바뀌어서(에스카로스 행정지구 시작) 임시로 막아 둠
 #  → 시나리오2만: Lv1 계정·캐릭터 없는 계정은 건너뛰고, 시나리오2가 끝나도 새 계정 만들기(시나리오1)로 안 넘어감
 TUTORIAL_BLOCKED = True
@@ -7046,11 +7046,7 @@ class ImageMacroApp:
             app._hunt_tops = set()
 
             def top(h):
-                try:
-                    u.SetWindowPos(h, -1, 0, 0, 0, 0, 0x0013)     # 항상 위 (읽고 누르는 동안 안 가려지게)
-                    app._hunt_tops.add(h)
-                except Exception:
-                    pass
+                app._hunt_only_top(h)                             # 지금 읽고 누르는 창만 맨 위 (나머지는 내려서 안 부딪치게)
 
             def sub_tick(sc):
                 if not app._sub_on():
@@ -7248,6 +7244,25 @@ class ImageMacroApp:
             except Exception:
                 pass
         self._last_login_hwnd = None
+
+    def _hunt_only_top(self, h):
+        """창 여러 개(본케·부케)가 서로 '항상 위'를 다투지 않게: 지금 차례인 창 하나만 맨 위, 나머지는 '항상 위' 풀기"""
+        if sys.platform != "win32" or not h:
+            return
+        try:
+            import ctypes
+            u = ctypes.windll.user32
+            tops = getattr(self, "_hunt_tops", None)
+            if tops is None:
+                tops = self._hunt_tops = set()
+            for x in list(tops):
+                if x != h:
+                    u.SetWindowPos(x, -2, 0, 0, 0, 0, 0x0013)      # HWND_NOTOPMOST
+                    tops.discard(x)
+            u.SetWindowPos(h, -1, 0, 0, 0, 0, 0x0013)              # HWND_TOPMOST, NOMOVE|NOSIZE|NOACTIVATE
+            tops.add(h)
+        except Exception:
+            pass
 
     def _hunt_untop(self):
         """사냥 멈출 때 본케·부케 창 '항상 위' 풀기"""
@@ -7499,7 +7514,7 @@ class ImageMacroApp:
                 self._hunt_front()
                 # 다른 프로그램(Claude 앱 등)을 쓰는 중이면 Windows가 맨 앞으로 못 가져오게 막음
                 # → '항상 위'로 띄워서 덮이지 않게 (화면 읽기·클릭 모두 본케 창에) · 사냥 멈추면 풀림
-                u.SetWindowPos(h, -1, 0, 0, 0, 0, 0x0013)        # HWND_TOPMOST, NOMOVE|NOSIZE|NOACTIVATE
+                self._hunt_only_top(h)
                 self._hunt_topmost = h
                 time.sleep(0.3)
             c = self._hunt_client()

@@ -1011,7 +1011,7 @@ class RastaEye(TowerEye):
         safe = self._safe_blue()
         if safe and self.score(g, "침묵의동굴", (870, 160, 1010, 225))[0] >= 0.58:
             return "town"
-        if not safe and self.score(g, "중앙광장", (870, 160, 1010, 225))[0] >= 0.75:     # 중앙 광장 0.9~1.0 · 다른 사냥터 0.61 아래
+        if not safe and self.score(g, "중앙광장", (870, 160, 1010, 225))[0] >= 0.5:      # 배경 따라 점수가 떨어져 도착을 못 알아봄(AUTO 안 누름) → 0.5 · 텔레포트 뒤엔 이곳뿐
             return "field"
         return "other"
 
@@ -1037,8 +1037,8 @@ class ShadowEye(TowerEye):
         safe = self._safe_blue()
         if safe and self.score(g, "마족땅", (870, 160, 1010, 225))[0] >= 0.58:
             return "town"
-        if not safe and self.score(g, "그림자입구", (870, 160, 1010, 225))[0] >= 0.6:
-            return "field"
+        if not safe and max(self.score(g, k, (870, 160, 1010, 225))[0] for k in ("그림자입구", "그림자입구2") if k in self.t) >= 0.5:
+            return "field"           # 눈밭 배경이라 글자 점수가 0.58까지 떨어짐 → 그림 2장 · 기준 0.5 (다른 곳 0.38 아래)
         return "other"
 
     def field_npc(self):
