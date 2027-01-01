@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "151.8"
+APP_VERSION = "151.9"
 # 은기사 마을까지 가는 튜토리얼(새 캐릭터·Lv1)은 게임이 바뀌어서(에스카로스 행정지구 시작) 임시로 막아 둠
 #  → 시나리오2만: Lv1 계정·캐릭터 없는 계정은 건너뛰고, 시나리오2가 끝나도 새 계정 만들기(시나리오1)로 안 넘어감
 TUTORIAL_BLOCKED = True
@@ -6893,6 +6893,19 @@ class ImageMacroApp:
                     u.ShowWindow(h, 9)
                 u.SetForegroundWindow(h)
                 time.sleep(0.2)
+                if u.GetForegroundWindow() != h:
+                    # 창 여러 개를 번갈아 누르면 Windows가 창을 앞으로 못 가져옴 → 게임 안 첫 클릭은 '창 활성화'로만 먹히고 버튼이 안 눌림
+                    # → 제목줄(게임 밖) 왼쪽을 한 번 눌러 창을 활성화한 다음 진짜 자리 클릭
+                    try:
+                        from ctypes import wintypes
+                        r = wintypes.RECT()
+                        u.GetWindowRect(h, ctypes.byref(r))
+                        c = app._hunt_client()
+                        if c and c[1] - r.top >= 12:
+                            app._click(r.left + (r.right - r.left) // 4, r.top + (c[1] - r.top) // 2, 1)
+                            time.sleep(0.25)
+                    except Exception:
+                        pass
 
             def at(p):
                 c = app._hunt_client()

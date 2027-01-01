@@ -105,7 +105,11 @@ class Eye:
         if self.score(g, "사망제목", (440, 55, 580, 105))[0] >= 0.75 and \
                 self.score(g, "재시작", (460, 425, 560, 480))[0] >= 0.75:
             return "death"
+        self.free = False
         if self.score(g, "복구문구", (370, 255, 650, 320))[0] >= 0.75:
+            return "pay"
+        if "무료복구문구" in self.t and self.score(g, "무료복구문구", (360, 250, 660, 320))[0] >= 0.75:
+            self.free = True                 # '선택된 경험치를 무료복구 하시겠습니까?' (일일 무료 복구) → 다이아 0
             return "pay"
         if self.score(g, "이동문구", (420, 305, 600, 370))[0] >= 0.75:
             return "move"
@@ -307,7 +311,7 @@ class Revive:
         if self.stage != "recover" or self.r_end:
             self._click("cancel", P_CANCEL, 2)
             return
-        c = self.e.cost(f)
+        c = 0 if getattr(self.e, "free", False) else self.e.cost(f)
         if c is None:
             self.r_bad += 1
             if self.r_bad >= 4 and self._click("cancel", P_CANCEL, 2):
@@ -652,7 +656,7 @@ class TowerRevive(Revive):
         if self.stage != "recover" or self.r_end:
             self._click("cancel", P_CANCEL, 2)
             return
-        c = self.e.cost(f)
+        c = 0 if getattr(self.e, "free", False) else self.e.cost(f)
         if c is None:
             self.r_bad += 1
             if self.r_bad < 4:
@@ -965,7 +969,25 @@ class IsleEye(TowerEye):
         return None
 
 
-class IsleRevive(TowerRevive):
+class MenuCloseMixin:
+    """≡ 메뉴판이 열려 있으면(ESC로 열림 등) 지역 이름이 가려져 '모르는 화면'이 됨 → 메뉴판 X 누르고 넘어감"""
+    def tick(self, img):
+        try:
+            f = Eye.norm(img)
+            g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
+            if "메뉴판" in self.e.t and self.e.score(g, "메뉴판", (760, 260, 1020, 350))[0] >= 0.85:
+                t = self.now()
+                if t - getattr(self, "_menu_t", 0) >= 2:
+                    self._menu_t = t
+                    self.io.click((988, 28))
+                    self.io.log("▶ ≡ 메뉴판이 열려 있음 → 닫기")
+                return "menu"
+        except Exception:
+            pass
+        return super().tick(img)
+
+
+class IsleRevive(MenuCloseMixin, TowerRevive):
     DEST, TELE = "잊혀진 섬 동쪽 지역", "동쪽 지역 텔레포터"
 
     def _s_npc(self, f, t, stay):
@@ -1020,7 +1042,7 @@ class RastaEye(TowerEye):
         return p if v >= 0.85 else None          # 중앙 광장 칸 1.0 · 다른 칸 0.65 아래
 
 
-class RastaRevive(TowerRevive):
+class RastaRevive(MenuCloseMixin, TowerRevive):
     DEST, TELE = "라스타바드 중앙 광장", "중앙 광장 텔레포터"
 
 
@@ -1046,5 +1068,5 @@ class ShadowEye(TowerEye):
         return p if v >= 0.85 else None          # 그림자 신전 텔레포터 A 칸 1.0 · 다른 칸 0.5 아래
 
 
-class ShadowRevive(TowerRevive):
+class ShadowRevive(MenuCloseMixin, TowerRevive):
     DEST, TELE = "그림자 신전 입구", "그림자 신전 텔레포터 A"
