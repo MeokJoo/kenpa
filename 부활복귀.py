@@ -684,6 +684,16 @@ class TowerRevive(Revive):
         if key != self.to_key:
             self.to_key, self.to_n = key, 0
         if stay >= lim * (self.to_n + 1):
+            if s == "other":
+                # 정해진 사냥터가 아닌 곳(직접 옮겨 둔 곳)에서 AUTO 사냥 중이면 ESC 누르지 않고 그대로 둠
+                try:
+                    f = Eye.norm(img)
+                    if self.e.auto(f) == "on":
+                        self.since = t
+                        self.io.status("🗺 정해진 사냥터가 아닌 곳에서 AUTO 사냥 중 → 그대로 둠")
+                        return s
+                except Exception:
+                    pass
             self.to_n += 1
             self.io.shot_img(f"시간초과_{s}", img)
             if self.to_n >= 3:
