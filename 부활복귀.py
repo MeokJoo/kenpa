@@ -466,7 +466,7 @@ class Revive:
             self.io.status(f"⚔ {FIELD} 사냥 중 · 죽음 {self.death_total}번 · 다이아 {self.dia}개 · 충전석 {max(0, int(left)) // 60}분 뒤 (F8 정지)")
         elif a == "off":
             self.auto_off_t = self.auto_off_t or t
-            if t < self.auto_hold or t - self.auto_off_t < 2.5:      # 깜빡임 때문에 잠깐 꺼져 보인 건 무시
+            if t < self.auto_hold or t - self.auto_off_t < 6:        # 켜진 AUTO 불빛이 깜빡여 꺼진 것처럼 보일 때가 있음 → 6초 내내 꺼져 보여야 누름 (켜진 걸 다시 눌러 끄는 것 방지)
                 return
             if self.auto_n >= 5:
                 self.io.log("⚠ AUTO를 5번 눌러도 안 켜짐 → 1분 뒤 다시")
@@ -475,6 +475,7 @@ class Revive:
             elif self._click("auto", P_AUTO, 4):
                 self.auto_n += 1
                 self.auto_off_t = None
+                self.auto_hold = t + 8                              # 누른 뒤 8초는 켜지는 걸 기다림
                 self.io.log("▶ AUTO 꺼져 있음 → 누름")
 
     def _s_other(self, f, t, stay):
