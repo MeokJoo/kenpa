@@ -1093,3 +1093,43 @@ class ShadowEye(TowerEye):
 
 class ShadowRevive(MenuCloseMixin, TowerRevive):
     DEST, TELE = "그림자 신전 입구", "그림자 신전 텔레포터 A"
+
+
+# ===================== 👹 본케: 마족들의 땅 → 욕망의 동굴 (텔레포터 A) =====================
+# 그림자 신전과 같은 마을(마족들의 땅) · NPC 목록에 '욕망의 동굴 텔레포터 A~F'가 있어서 줄 앞부분으로 줄을 찾고 끝 글자 'A'로 고름
+# 목록에서 안 보이면 TowerRevive._s_npc가 살짝씩 끌어내리며 찾음
+class DesireEye(ShadowEye):
+    def zone(self, g):
+        safe = self._safe_blue()
+        if safe and self.score(g, "마족땅", (870, 160, 1010, 225))[0] >= 0.58:
+            return "town"
+        if not safe and "욕망입구" in self.t and max(self.score(g, k, (870, 160, 1010, 225))[0]
+                                                  for k in ("욕망입구", "욕망입구2") if k in self.t) >= 0.65:     # 욕망의 동굴 입구 0.8~1.0 · 그림자 신전 입구 등 0.53 아래
+            return "field"
+        return "other"
+
+    def field_npc(self):
+        g = self.g
+        if g is None or "욕망텔앞" not in self.t or "욕망텔A글자" not in self.t:
+            return None
+        x0, y0, x1, y1 = 20, 110, 320, 480
+        a = g[y0:y1, x0:x1]
+        tp, tl = self.t["욕망텔앞"], self.t["욕망텔A글자"]
+        if a.shape[0] < tp.shape[0] or a.shape[1] < tp.shape[1]:
+            return None
+        r = cv2.matchTemplate(a, tp, cv2.TM_CCOEFF_NORMED)
+        for _ in range(8):                                   # 줄(욕망의 동굴 텔레포터 ?) 하나씩
+            _, v, _, (px, py) = cv2.minMaxLoc(r)
+            if v < 0.8:
+                break
+            r[max(0, py - 10):py + 10, :] = -1
+            lx, ly = x0 + px + 112, y0 + py - 3               # 끝 글자 자리
+            b = g[max(0, ly):ly + tl.shape[0] + 6, max(0, lx):lx + tl.shape[1] + 10]
+            if b.shape[0] >= tl.shape[0] and b.shape[1] >= tl.shape[1]:
+                if cv2.minMaxLoc(cv2.matchTemplate(b, tl, cv2.TM_CCOEFF_NORMED))[1] >= 0.8:
+                    return (x0 + px + tp.shape[1] // 2 + 8, y0 + py + tp.shape[0] // 2)
+        return None
+
+
+class DesireRevive(ShadowRevive):
+    DEST, TELE = "욕망의 동굴", "욕망의 동굴 텔레포터 A"

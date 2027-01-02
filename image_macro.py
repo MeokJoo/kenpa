@@ -43,7 +43,7 @@ except ImportError as e:
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 IMG_DIR = os.path.join(BASE_DIR, "images")
 ACCOUNTS_CSV = os.path.join(BASE_DIR, "accounts.csv")
-APP_VERSION = "152.5"
+APP_VERSION = "152.6"
 # 은기사 마을까지 가는 튜토리얼(새 캐릭터·Lv1)은 게임이 바뀌어서(에스카로스 행정지구 시작) 임시로 막아 둠
 #  → 시나리오2만: Lv1 계정·캐릭터 없는 계정은 건너뛰고, 시나리오2가 끝나도 새 계정 만들기(시나리오1)로 안 넘어감
 TUTORIAL_BLOCKED = True
@@ -1514,7 +1514,7 @@ class ImageMacroApp:
         ttk.Button(sf3b, style="Small.TButton", text="🗡 본케 사냥", command=self.start_hunt).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="🗼 탑 사냥", command=lambda: self.start_tower("탑")).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="🏝 잊섬 사냥", command=lambda: self.start_tower("잊섬")).pack(side="left", padx=1)
-        ttk.Button(sf3b, style="Small.TButton", text="👹 그림자 신전", command=lambda: self.start_tower("마족")).pack(side="left", padx=1)
+        ttk.Button(sf3b, style="Small.TButton", text="👹 욕망의 동굴", command=lambda: self.start_tower("마족")).pack(side="left", padx=1)
         ttk.Button(sf3b, style="Small.TButton", text="⚔ 라스타 3캐릭", command=lambda: self.start_tower("라스타")).pack(side="left", padx=1)
         self.sub_btn = ttk.Button(sf3b, style="Small.TButton", text="⚔ 부케 " + ("켬" if self._sub_on() else "끔"), command=self._sub_toggle)
         self.sub_btn.pack(side="left", padx=1)
@@ -6868,14 +6868,14 @@ class ImageMacroApp:
         self.stop_flag.clear()
         self.running = True
         self._hunting = self._reviving = self._towering = True
-        self.set_status({"잊섬": "🏝 잊혀진 섬 동쪽", "마족": "👹 그림자 신전 입구", "라스타": "⚔ 라스타바드 중앙 광장 (3캐릭)"}.get(spot, "🗼 지배의 탑") + " 사냥 시작 (F8 정지)", "#55efc4")
+        self.set_status({"잊섬": "🏝 잊혀진 섬 동쪽", "마족": "👹 욕망의 동굴 입구", "라스타": "⚔ 라스타바드 중앙 광장 (3캐릭)"}.get(spot, "🗼 지배의 탑") + " 사냥 시작 (F8 정지)", "#55efc4")
         threading.Thread(target=self._tower_run, daemon=True).start()
 
     def _tower_run(self):
         """본케(악몽) 지배의 탑: 접속 끊기면 재접속 → 죽으면 재시작·복구·물약 → 포탈 C → 정상 → 걸어가서 AUTO (F8까지)"""
         log = self._srv_log
         try:
-            from 부활복귀 import TowerEye, TowerRevive, IsleEye, IsleRevive, RastaEye, RastaRevive, ShadowEye, ShadowRevive, Eye, P_JOY
+            from 부활복귀 import TowerEye, TowerRevive, IsleEye, IsleRevive, RastaEye, RastaRevive, ShadowEye, ShadowRevive, DesireEye, DesireRevive, Eye, P_JOY
             u = ctypes.windll.user32
             app = self
             acc = self._hunt_account()
@@ -6883,9 +6883,9 @@ class ImageMacroApp:
             isle = spot == "잊섬"
             shadow = spot == "마족"
             rasta = spot == "라스타"          # 본케도 부케처럼 침묵의 동굴 → 중앙 광장
-            spot_name = "잊혀진 섬 동쪽" if isle else "그림자 신전 입구" if shadow else "라스타바드 중앙 광장" if rasta else "지배의 탑"
-            eye = IsleEye(IMG_DIR) if isle else ShadowEye(IMG_DIR) if shadow else RastaEye(IMG_DIR) if rasta else TowerEye(IMG_DIR)
-            TowerRevive = IsleRevive if isle else ShadowRevive if shadow else RastaRevive if rasta else TowerRevive
+            spot_name = "잊혀진 섬 동쪽" if isle else "욕망의 동굴 입구" if shadow else "라스타바드 중앙 광장" if rasta else "지배의 탑"
+            eye = IsleEye(IMG_DIR) if isle else DesireEye(IMG_DIR) if shadow else RastaEye(IMG_DIR) if rasta else TowerEye(IMG_DIR)
+            TowerRevive = IsleRevive if isle else DesireRevive if shadow else RastaRevive if rasta else TowerRevive
             area = {}
             last = {"st": "", "img": None}
 
@@ -7038,8 +7038,7 @@ class ImageMacroApp:
                 def __init__(self, n):
                     self.n = n
 
-                def key5(self):
-                    return False                  # 부케는 시간 충전석(Q) 안 누름
+                # 부케도 Q가 시간 충전석 → 본케와 같은 IO.key5 (지금 차례인 부케 창에 Q) · 30분마다 (1/3 요청)
 
                 def log(self, m):
                     log(f"[부케{self.n}] {m}")
