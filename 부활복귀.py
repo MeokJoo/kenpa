@@ -998,7 +998,7 @@ class MenuCloseMixin:
         try:
             f = Eye.norm(img)
             g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
-            if "메뉴판" in self.e.t and self.e.score(g, "메뉴판", (760, 260, 1020, 350))[0] >= 0.85:
+            if "메뉴판" in self.e.t and self.e.score(g, "메뉴판", (760, 260, 1020, 350))[0] >= 0.75:     # 작은 창에선 0.84~0.87
                 t = self.now()
                 if t - getattr(self, "_menu_t", 0) >= 2:
                     self._menu_t = t
