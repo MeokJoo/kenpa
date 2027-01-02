@@ -704,6 +704,13 @@ class TowerRevive(Revive):
                         self.since = t
                         self.io.status("🗺 정해진 사냥터가 아닌 곳에서 AUTO 사냥 중 → 그대로 둠")
                         return s
+                    # 정해진 곳은 아니지만 사냥터(Normal Zone)인데 AUTO만 꺼짐 → ESC 대신 AUTO 켜기 (예: 던전 시간 끝나 옮겨 둔 부케)
+                    self.e.f = f
+                    if hasattr(self.e, "_safe_blue") and not self.e._safe_blue() and self.e.auto(f) == "off":
+                        self.since = t
+                        self.io.click(P_AUTO)
+                        self.io.log("▶ 정해진 사냥터는 아니지만 사냥터에서 AUTO가 꺼져 있음 → AUTO 누름 (ESC 안 누름)")
+                        return s
                 except Exception:
                     pass
             self.to_n += 1
