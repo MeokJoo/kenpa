@@ -468,6 +468,18 @@ class Revive:
             self.auto_off_t = self.auto_off_t or t
             if t < self.auto_hold or t - self.auto_off_t < 6:        # 켜진 AUTO 불빛이 깜빡여 꺼진 것처럼 보일 때가 있음 → 6초 내내 꺼져 보여야 누름 (켜진 걸 다시 눌러 끄는 것 방지)
                 return
+            # 누르기 전에 1.5초 동안 4번 더 봄: 켜진 AUTO 불빛은 깜빡여서 꺼진 순간만 찍힐 수 있음 → 한 번이라도 켜져 보이면 안 누름 (켜진 걸 눌러 끄는 것 방지)
+            grab = getattr(self.io, "grab", None)
+            if grab:
+                for _ in range(4):
+                    time.sleep(0.35)
+                    try:
+                        im = grab()
+                    except Exception:
+                        im = None
+                    if im is not None and self.e.auto(Eye.norm(im)) == "on":
+                        self.auto_off_t = None
+                        return
             if self.auto_n >= 5:
                 self.io.log("⚠ AUTO를 5번 눌러도 안 켜짐 → 1분 뒤 다시")
                 self.io.shot("AUTO안켜짐")
